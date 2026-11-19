@@ -1,0 +1,49 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { createVault, unlockVault, seal, unseal, validateVault } from '../vault.js';
+import { createAuthentication, passwordValid } from '../auth-server.js';
+
+test('cifrado: contraseña correcta, nonces distintos, integridad y separación de contexto', async () => {
+  const password = ['Ejemplo', 'de', 'frase', 'privada', 'local'].join(' ');
+  const { config, key } = await createVault(password);
+  const anotherKey = await unlockVault(password, config);
+  const value = { name: 'Paciente ficticio áéñ', balance: 52550 };
+  const first = await seal(value, key, config.id, 'backup');
+  const second = await seal(value, key, config.id, 'backup');
+  assert.notEqual(first.iv, second.iv); assert.notEqual(first.ciphertext, second.ciphertext);
+  assert.equal(JSON.stringify(first).includes(value.name), false);
+  assert.deepEqual(await unseal(first, anotherKey, config.id, 'backup'), value);
+  await assert.rejects(unseal(first, key, config.id, 'local-current'));
+  await assert.rejects(unseal(first, key, 'otro-espacio', 'backup'));
+  await assert.rejects(unseal({ ...first, ciphertext: (first.ciphertext[0] === 'A' ? 'B' : 'A') + first.ciphertext.slice(1) }, key, config.id, 'backup'));
+  await assert.rejects(unlockVault('Una contraseña diferente', config));
+  assert.equal(key.extractable, false);
+  assert.throws(() => validateVault({ ...config, iterations: 1 }));
+});
+
+test('las contraseñas largas admiten espacios, pero no frases débiles o fuera de límite', () => {
+  assert.equal(passwordValid('Tres palabras con espacios'), true);
+  for (const password of ['', '123', 'a'.repeat(30), '123456789012345', 'a'.repeat(129)]) assert.equal(passwordValid(password), false);
+});
+
+test('los intentos incorrectos quedan limitados también tras reiniciar el servicio de autenticación', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    let auth = createAuthentication(db), result, responseCookie;
+    const password = ['Prueba', 'local', 'con', 'contraseña', 'larga'].join(' ');
+    const { config } = await createVault(password);
+    const res = { setHeader(name, value) { if (name === 'Set-Cookie') responseCookie = value; } };
+    const call = async (route, body) => {
+      result = null;
+      await auth.route(route, { method: 'POST', headers: {} }, res, (status, packet) => { result = { status, packet }; }, async () => body);
+      return result;
+    };
+    assert.equal((await call('/api/auth/register', { name: 'Pruebas', email: 'test@example.test', password, vault: config })).status, 200);
+    assert.ok(responseCookie.includes('HttpOnly'));
+    for (let i = 0; i < 5; i++) assert.equal((await call('/api/auth/login', { email: 'test@example.test', password: 'fallo' })).status, 401);
+    auth = createAuthentication(db);
+    assert.equal((await call('/api/auth/login', { email: 'test@example.test', password })).status, 429);
+    assert.equal(db.prepare('SELECT COUNT(*) count FROM security_events WHERE event=?').get('login_rejected').count, 5);
+  } finally { db.close(); }
+});

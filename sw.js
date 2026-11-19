@@ -1,5 +1,5 @@
-const CACHE = 'ronda-app-v13';
-const SHELL = ['./', './index.html', './ronda.css?v=13', './app.js?v=13', './db.js', './domain.js', './workspace.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-maskable.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
+const CACHE = 'ronda-app-v14';
+const SHELL = ['./', './index.html', './ronda.css?v=14', './auth.css?v=14', './app.js?v=14', './db.js', './domain.js', './workspace.js', './vault.js', './auth-client.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-maskable.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('ronda-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', event => {

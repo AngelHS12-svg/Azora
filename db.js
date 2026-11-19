@@ -1,4 +1,5 @@
 import { emptyData, validateData, uid, localDate } from './domain.js';
+import { seal, unseal, SEALED_FORMAT } from './vault.js';
 
 const openDB = () => new Promise((resolve, reject) => {
   const request = indexedDB.open('ronda-functional-v1', 1);
@@ -19,11 +20,54 @@ async function operation(mode, callback) {
     tx.onabort = () => reject(tx.error || new Error('No se pudo guardar la información.'));
   });
 }
-export const readWorkspace = () => operation('readonly', store => store.get('current'));
-export const saveWorkspace = state => operation('readwrite', store => store.put(state, 'current'));
-export const saveRecovery = state => operation('readwrite', store => store.put(state, 'recovery'));
-export const readRecovery = () => operation('readonly', store => store.get('recovery'));
+let encryption = null;
+export function configureEncryption(key, accountId) { encryption = key ? { key, accountId } : null; }
+function unlocked() { if (!encryption) throw new Error('Desbloquea el espacio antes de acceder a los datos.'); return encryption; }
+async function readProtected(name) {
+  const context = unlocked();
+  const stored = await operation('readonly', store => store.get(name));
+  if (!stored) return undefined;
+  if (stored.format !== SEALED_FORMAT) throw new Error('La copia anterior necesita protección antes de abrirse.');
+  const value = await unseal(stored, context.key, context.accountId, 'local-' + name);
+  if (encryption !== context) throw new Error('El espacio se bloqueó durante la lectura.');
+  return value;
+}
+async function saveProtected(name, value) {
+  const context = unlocked();
+  const stored = await seal(value, context.key, context.accountId, 'local-' + name);
+  if (encryption !== context) throw new Error('El espacio se bloqueó antes de guardar.');
+  return operation('readwrite', store => store.put(stored, name));
+}
+export const readWorkspace = () => readProtected('current');
+export const saveWorkspace = state => saveProtected('current', state);
+export const saveRecovery = state => saveProtected('recovery', state);
+export const readRecovery = () => readProtected('recovery');
+export const readAccount = () => operation('readonly', store => store.get('account'));
+export const saveAccount = account => operation('readwrite', store => store.put(account, 'account'));
 export const withWorkspaceLock = task => navigator.locks ? navigator.locks.request('ronda-data-write', task) : task();
+export async function protectLocalRecords() {
+  const context = unlocked();
+  return withWorkspaceLock(async () => {
+    for (const name of ['current', 'recovery']) {
+      const stored = await operation('readonly', store => store.get(name));
+      if (!stored) continue;
+      if (stored.format === SEALED_FORMAT) { await unseal(stored, context.key, context.accountId, 'local-' + name); continue; }
+      validateData(stored.data);
+      await saveProtected(name, stored);
+    }
+    // Conserva el original cifrado antes de retirar el dato legado sin cifrar.
+    let raw;
+    try { raw = localStorage.getItem('ronda-appointments-v1'); } catch { return; }
+    if (raw) {
+      if (!(await operation('readonly', store => store.get('current')))) {
+        const initial = migratePrototype();
+        await saveProtected('current', { data: initial, revision: 0, dirty: initial.appointments.length > 0, generation: uid(), syncedAt: null });
+      }
+      await saveProtected('prototype-original', raw);
+      localStorage.removeItem('ronda-appointments-v1');
+    }
+  });
+}
 export function migratePrototype() {
   const data = emptyData();
   try {

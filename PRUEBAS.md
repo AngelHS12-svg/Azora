@@ -1,5 +1,29 @@
 # Verificación de Azora
 
+## Acceso local y cifrado 1.3 · 18 de noviembre de 2026
+
+`npm run check`: 18 pruebas aprobadas, 0 fallidas; detector de archivos y patrones de credenciales con 0 alertas. Pruebas API en un puerto temporal y base separada, sin alterar el espacio principal.
+
+Cobertura añadida:
+
+- API de registros y migración inaccesible sin sesión; una única cuenta propietaria; cierre y rechazo de la sesión revocada. Cookie HttpOnly/SameSite=Strict, CSRF y origen exacto en escrituras.
+- Contraseñas largas con espacios, rechazo de frases débiles básicas y límite persistente tras cinco fallos, incluso al reiniciar el servicio.
+- AES-GCM: contraseña incorrecta, alteración del cifrado, cuenta o contexto distinto rechazados; IV diferente en cada escritura y clave no extraíble.
+- Migración de registros e historial anteriores a contenido cifrado, lectura con la clave correcta, persistencia al reiniciar, control de revisión y rechazo de datos sin cifrar en la API normal.
+- Inspección de la base ficticia compactada: ni el marcador del paciente ni la contraseña aparecen como texto; los tokens de sesión se guardan como hash. Esto no constituye una prueba de borrado forense.
+
+Navegador, exclusivamente en `http://127.0.0.1:14188/`, con una cuenta y registros ficticios:
+
+- Creación de la cuenta de QA y conservación de pacientes, notas y ajustes anteriores después de cifrar. Una contraseña incorrecta muestra el rechazo y la correcta abre el espacio.
+- Bloqueo manual y bloqueo por inactividad observados; la pantalla de acceso vuelve a ocultar el espacio clínico.
+- Descarga de un JSON con formato `azora-encrypted-backup`, sin el nombre de paciente legible. Restauración autorizada y completada con confirmación y copia de recuperación.
+- Servidor detenido: recarga del shell desde el Service Worker, desbloqueo con contraseña y guardado de configuración en el navegador.
+- Reinicio de QA: nuevo inicio de sesión, recuperación del cambio offline y confirmación de que quedó cifrado en SQLite; todos los registros e historial de QA inspeccionados tenían formato cifrado.
+- Pantallas de acceso y configuración revisadas en móvil de 390 y 320 píxeles. Se corrigió un desbordamiento a 320; ancho del documento igual al disponible después del ajuste. Se restableció el tamaño normal al terminar.
+- Tras bloquear: contenido principal, editor y diálogo de confirmación vacíos. La instalación principal se dejó en «Crear cuenta propietaria» y se guardó la captura `artifacts/azora-acceso-1.3.jpg`.
+
+La cuenta de la instalación principal no se creó durante las pruebas: su propietario debe introducir su propia contraseña. No se publicaron servicios ni se probó una recuperación por correo (no existe en esta versión). Las capturas locales se excluyen de Git.
+
 ## Primera versión funcional revisada 1.2 · 30 de octubre de 2026
 
 `npm run check`: 15 pruebas aprobadas y control de archivos/credenciales sin alertas en la versión actual. Las pruebas de servidor usan un puerto temporal asignado por el sistema y una base separada. No se instalaron paquetes externos.

@@ -1,6 +1,7 @@
 import { readWorkspace, saveWorkspace, saveRecovery, readRecovery, migratePrototype, withWorkspaceLock } from './db.js';
 import { uid, localDate, emptyData, sampleData, validateData, paidFor, balanceFor, cents, minutes, STATUSES, METHODS, appointmentHasHistory, validateAppointmentChange, csvCell } from './domain.js';
 import { prepareChange, acknowledgeBackup } from './workspace.js';
+import { beginAuthentication, isUnlocked, authenticatedRequest, hasServerSession, refreshServerSession, lockSpace, accountInfo, encryptedBackup, openBackup } from './auth-client.js';
 
 const $ = selector => document.querySelector(selector);
 const main = $('#main'), editor = $('#editor');
@@ -43,26 +44,24 @@ const empty = (title, copy, actions = '') => '<div class="empty"><div class="emp
 const badge = a => '<span class="badge ' + (a.status === 'cancelled' ? 'cancelled' : balanceFor(data(), a) ? 'pending' : 'paid') + '">' + (a.status === 'cancelled' ? 'Cancelada' : a.priceCents === 0 ? 'Sin cargo' : balanceFor(data(), a) === 0 ? 'Pagada' : paidFor(data(), a.id) ? 'Abono registrado' : 'Por cobrar') + '</span>';
 
 function toast(message) {
+  if (!isUnlocked()) return;
   clearTimeout(toastTimer); $('#toast').textContent = message; $('#toast').classList.add('show');
   toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 4500);
 }
 function syncStatus() {
-  const copy = conflict ? 'Revisar cambios entre equipos' : !navigator.onLine ? (state?.dirty ? 'Sin conexión · cambios locales' : 'Sin conexión · datos locales') : syncBusy ? 'Actualizando copia local…' : syncError ? 'Guardado aquí · copia pendiente' : state?.dirty ? 'Cambios por respaldar' : state?.syncedAt ? 'Copia local al día' : 'Guardado local disponible';
+  const copy = !hasServerSession() && isUnlocked() ? 'Copia local desbloqueada' : conflict ? 'Revisar cambios entre equipos' : !navigator.onLine ? (state?.dirty ? 'Sin conexión · cambios locales' : 'Sin conexión · datos locales') : syncBusy ? 'Actualizando copia local…' : syncError ? 'Guardado aquí · copia pendiente' : state?.dirty ? 'Cambios por respaldar' : state?.syncedAt ? 'Copia local al día' : 'Guardado local disponible';
   $('#sync-copy').textContent = copy;
   if ($('#settings-sync-copy')) $('#settings-sync-copy').textContent = copy;
   if ($('#settings-sync-time')) $('#settings-sync-time').textContent = state?.syncedAt ? 'Último respaldo: ' + datetime(state.syncedAt) : 'Todavía no hay un respaldo confirmado.';
   $('#sync-light').className = 'sync-light' + (conflict ? ' error' : state?.dirty || syncError || !navigator.onLine ? ' pending' : '');
 }
-async function request(path, options = {}) {
-  const response = await fetch(path, { ...options, cache: 'no-store', signal: AbortSignal.timeout(6000) });
-  const result = await response.json();
-  if (!response.ok) { const error = new Error(result.error || 'No se pudo conectar con el servidor.'); error.status = response.status; throw error; }
-  return result;
-}
+const request = authenticatedRequest;
+
 async function sync() {
-  if (syncBusy || conflict || !state || !navigator.onLine) { syncStatus(); return; }
+  if (syncBusy || conflict || !state || !isUnlocked() || !navigator.onLine) { syncStatus(); return; }
   syncBusy = true; syncError = ''; syncStatus();
   try {
+    if (!hasServerSession() && !(await refreshServerSession())) return;
     await withServerLock(async () => {
     const saved = await readWorkspace();
     if (saved) state = saved;
@@ -97,9 +96,10 @@ async function sync() {
     if (error.status === 409) { conflict = true; if (section === 'ajustes') render(); toast('Hay cambios en otro navegador. Revisa el respaldo en Configuración.'); }
     else syncError = error.message;
   } finally { syncBusy = false; syncStatus(); }
-  if (state.dirty && !syncError && !conflict) queueMicrotask(sync);
+  if (state?.dirty && isUnlocked() && !syncError && !conflict && hasServerSession()) queueMicrotask(sync);
 }
 async function commit(mutator, message, expectedGeneration = state.generation, recovery = false) {
+  if (!isUnlocked()) throw new Error('Desbloquea el espacio para guardar.');
   if (uiSaving) throw new Error('Espera a que termine el guardado anterior.');
   uiSaving = true;
   try {
@@ -107,7 +107,9 @@ async function commit(mutator, message, expectedGeneration = state.generation, r
     const current = await readWorkspace() || state;
     const nextState = prepareChange(current, expectedGeneration, mutator);
     if (recovery) await saveRecovery(current);
-    await saveWorkspace(nextState); state = nextState;
+    await saveWorkspace(nextState);
+    if (!isUnlocked()) return;
+    state = nextState;
     channel?.postMessage('changed'); syncStatus(); render(); if (message) toast(message);
     });
     void sync();
@@ -201,11 +203,11 @@ function renderSettings() {
   return '<div class="page">' + heading('Configuración', 'Datos de tu consulta, avisos y copias de respaldo.') +
     (conflict ? '<div class="notice"><strong>Hay cambios guardados desde otro navegador.</strong> Tu versión local sigue protegida. Descárgala antes de cargar la versión del servidor.<div class="button-group">' + btn('Descargar mis datos locales', 'export-backup') + btn('Cargar versión del servidor', 'resolve-conflict') + '</div></div>' : '') +
     '<div class="settings-grid"><section class="panel settings-card"><h2>Datos de la consulta</h2><form id="settings-form"><label>Nombre del espacio<input name="practice" value="' + esc(s.practice) + '" required maxlength="100"></label><label>Profesional<input name="professional" value="' + esc(s.professional) + '" maxlength="120"></label><div class="form-row"><label>Inicio de jornada<input name="start" type="time" value="' + s.start + '" required></label><label>Fin de jornada<input name="end" type="time" value="' + s.end + '" required></label></div><label>Avisar antes de la cita<select name="reminderMinutes">' + [5, 10, 15, 30, 60].map(n => '<option value="' + n + '"' + (n === s.reminderMinutes ? ' selected' : '') + '>' + n + ' minutos</option>').join('') + '</select></label><div class="form-error" role="alert" hidden></div><button class="btn primary" type="submit">Guardar configuración</button></form></section>' +
-    '<section class="panel settings-card"><h2>Datos y respaldo</h2><p>Tus registros se guardan en este navegador. Cuando el servidor local está disponible, también se crea una copia en esta computadora. Puedes descargar un respaldo para guardarlo por separado.</p><div class="info-line"><strong>Estado actual</strong><br><span id="settings-sync-copy">' + esc($('#sync-copy').textContent) + '</span><br><small id="settings-sync-time">' + (state.syncedAt ? 'Último respaldo: ' + datetime(state.syncedAt) : 'Todavía no hay un respaldo confirmado.') + '</small></div><div class="button-group">' + btn('Respaldar ahora', 'sync') + btn('Descargar respaldo JSON', 'export-backup') + '</div><label>Restaurar respaldo<input id="import-backup" type="file" accept=".json,application/json"></label><p>Antes de restaurar se conserva una copia de recuperación de tu información actual.</p><div class="button-group">' + btn('Recuperar copia anterior', 'recover') + '</div></section>' +
-    '<section class="panel settings-card"><h2>Recordatorios de citas</h2><p>Recibe avisos locales mientras Azora está abierta. El navegador solicita permiso solo cuando activas esta opción.</p><div class="button-group">' + btn('Permitir avisos de citas', 'enable-notifications') + '</div><p>Permiso: ' + ('Notification' in window ? esc(Notification.permission) : 'No disponible en este navegador') + '. Los avisos con la aplicación cerrada y los mensajes al paciente requieren un servicio Push externo.</p></section><section class="panel settings-card"><h2>Acerca de esta versión</h2><p>Azora 1.2 · primera versión funcional local para una práctica independiente. Agenda, pacientes, notas de seguimiento, pagos manuales y exportación de comprobantes.</p><div class="info-line">El servidor acepta conexiones únicamente desde esta computadora. El respaldo no es una cuenta en la nube.</div><div class="info-line">Los pagos se registran manualmente. Los cargos y las devoluciones se realizan por fuera de Azora.</div><p>La información de este espacio se utiliza desde esta computadora. No hay una cuenta en la nube.</p></section></div></div>';
+    '<section class="panel settings-card"><h2>Datos y respaldo</h2><p>Tus registros se guardan cifrados en este navegador. Con una sesión activa, el servidor local conserva otra copia cifrada en esta computadora. Descarga un respaldo cifrado para guardarlo por separado.</p><div class="info-line"><strong>Estado actual</strong><br><span id="settings-sync-copy">' + esc($('#sync-copy').textContent) + '</span><br><small id="settings-sync-time">' + (state.syncedAt ? 'Último respaldo: ' + datetime(state.syncedAt) : 'Todavía no hay un respaldo confirmado.') + '</small></div><div class="button-group">' + btn('Respaldar ahora', 'sync') + btn('Descargar respaldo cifrado', 'export-backup') + '</div><label>Restaurar respaldo<input id="import-backup" type="file" accept=".json,application/json"></label><p>Antes de restaurar se conserva una copia de recuperación de tu información actual.</p><div class="button-group">' + btn('Recuperar copia anterior', 'recover') + '</div></section>' +
+    '<section class="panel settings-card"><h2>Recordatorios de citas</h2><p>Recibe avisos locales mientras Azora está abierta. El navegador solicita permiso solo cuando activas esta opción.</p><div class="button-group">' + btn('Permitir avisos de citas', 'enable-notifications') + '</div><p>Permiso: ' + ('Notification' in window ? esc(Notification.permission) : 'No disponible en este navegador') + '. Los avisos con la aplicación cerrada y los mensajes al paciente requieren un servicio Push externo.</p></section><section class="panel settings-card"><h2>Acerca de esta versión</h2><p>Azora 1.3 · acceso protegido local para una práctica independiente. Agenda, pacientes, notas de seguimiento, pagos manuales y exportación de comprobantes.</p><div class="info-line">El servidor acepta conexiones únicamente desde esta computadora. El respaldo no es una cuenta en la nube.</div><div class="info-line">Los pagos se registran manualmente. Los cargos y las devoluciones se realizan por fuera de Azora.</div><p>La cuenta propietaria protege este espacio local. No se ha publicado un servidor ni se sincronizan computadoras por Internet.</p></section><section class="panel settings-card"><h2>Acceso y protección</h2><div class="security-account"><strong>' + esc(accountInfo()?.name) + '</strong>' + esc(accountInfo()?.email) + '</div><p>El navegador y el servidor guardan registros cifrados. La clave de descifrado solo está en memoria mientras trabajas. El bloqueo automático retira esa clave.</p><p>Conserva tu contraseña: esta versión no tiene recuperación por correo ni cambio de contraseña. Los CSV y comprobantes compartidos no están cifrados.</p><div class="button-group">' + btn('Bloquear y cerrar sesión', 'lock-space') + '</div></section></div></div>';
 }
 function render() {
-  if (!state) return;
+  if (!state || !isUnlocked()) return;
   $('#practice-label').textContent = data().settings.practice;
   document.title = 'Azora · ' + ({ hoy: 'Jornada', agenda: 'Agenda', personas: recordPatient ? 'Expediente' : 'Pacientes', cobros: 'Cobros', ajustes: 'Configuración' }[section]);
   document.querySelectorAll('[data-section]').forEach(el => { el.classList.toggle('is-active', el.dataset.section === section); if(el.dataset.section === section) el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current'); });
@@ -334,8 +336,9 @@ function download(name, content, type = 'application/json') {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-function exportBackup() {
-  download('azora-respaldo-' + localDate() + '.json', JSON.stringify({ format: 'ronda-backup', exportedAt: new Date().toISOString(), data: data() }, null, 2));
+async function exportBackup() {
+  const file = await encryptedBackup({ format: 'ronda-backup', exportedAt: new Date().toISOString(), data: data() });
+  download('azora-respaldo-' + localDate() + '.json', JSON.stringify(file, null, 2));
 }
 async function restore(next, expectedGeneration = state.generation) {
   validateData(next);
@@ -346,6 +349,7 @@ function shiftDay(delta) { const date = new Date(selectedDate + 'T12:00:00'); da
 document.addEventListener('click', async event => {
   const nav = event.target.closest('[data-section]');
   if (nav) {
+    if (!isUnlocked()) return;
     if (nav.tagName === 'A' && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
     event.preventDefault();
     await navigateSafely(nav.dataset.section); return;
@@ -356,6 +360,7 @@ document.addEventListener('click', async event => {
   const actionGeneration = state.generation;
   try {
     if (action === 'close') { await closeEditor(); return; }
+    if (action === 'lock-space') { if(await mayLeave()) await lockSpace('Cerraste la sesión. Tus registros permanecen cifrados.'); return; }
     if (action === 'focus-field') { event.preventDefault(); document.getElementById(id)?.focus(); return; }
     if (action === 'patient-for-appointment') { appointmentDraft=Object.fromEntries(new FormData($('#appointment-form'))); return patientDialog('', 'appointment'); }
     if (action === 'new-patient') return patientDialog();
@@ -422,6 +427,7 @@ document.addEventListener('click', async event => {
       if (await askConfirmation('Recuperar la copia anterior', 'Se restaurarán los pacientes, citas, notas y pagos de la copia anterior. Antes se conservará una copia del estado actual.', 'Recuperar copia')) await restore(recovery.data, actionGeneration); return;
     }
     if (action === 'export-payments') {
+      if (!(await askConfirmation('Exportar movimientos sin cifrar', 'El CSV contendrá nombres, servicios e importes legibles. Guárdalo en un lugar privado; el archivo queda fuera de la protección de Azora.', 'Descargar CSV'))) return;
       // csvCell también neutraliza fórmulas precedidas por espacios o tabuladores.
       const rows = [['Folio', 'Fecha', 'Paciente', 'Servicio', 'Importe MXN', 'Método', 'Estado', 'Referencia']];
       data().payments.forEach(p => { const a = appointment(p.appointmentId); rows.push([p.id, p.createdAt, patientName(a.patientId), a.service, (p.amountCents / 100).toFixed(2), p.method, p.voidedAt ? 'Anulado' : 'Recibido', p.reference]); });
@@ -431,7 +437,8 @@ document.addEventListener('click', async event => {
 });
 document.addEventListener('submit', async event => {
   event.preventDefault();
-  const form = event.target; if (!(form instanceof HTMLFormElement) || !validateForm(form)) return;
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement) || !isUnlocked() || form.closest('#auth-screen,#backup-password-dialog') || !validateForm(form)) return;
   const submit = form.querySelector('[type=submit]'); if (submit.disabled) return;
   submit.disabled = true;
   const values = Object.fromEntries(new FormData(form));
@@ -491,8 +498,8 @@ document.addEventListener('change', async event => {
   if (el.id === 'import-backup' && el.files[0]) {
     try {
       if (!(await mayLeave())) return;
-      if (el.files[0].size > 5 * 1024 * 1024) throw new Error('El respaldo supera 5 MB.');
-      const file = JSON.parse(await el.files[0].text());
+      if (el.files[0].size > 8 * 1024 * 1024) throw new Error('El respaldo cifrado supera 8 MB.');
+      const file = await openBackup(JSON.parse(await el.files[0].text()));
       if (file.format !== 'ronda-backup') throw new Error('Este archivo no es un respaldo de Azora.');
       validateData(file.data);
       if (await askConfirmation('Restaurar respaldo', 'El archivo contiene ' + countLabel(file.data.patients.length,'paciente','pacientes') + ' y ' + countLabel(file.data.appointments.length,'cita','citas') + '. Reemplazará el espacio actual; antes se conservará una copia de recuperación.', 'Restaurar respaldo')) await restore(file.data, actionGeneration);
@@ -503,7 +510,7 @@ document.addEventListener('change', async event => {
 $('#sync-button').addEventListener('click', () => {
   if(conflict){void navigateSafely('ajustes');return;}
   const heading = !navigator.onLine?'Trabajo sin conexión':state.dirty?'Cambios guardados en el navegador':state.syncedAt?'Copia local confirmada':'Guardado local disponible';
-  dialog(heading,'<div class="storage-status-detail">'+svg('backup')+'<p>Azora guarda primero en este navegador. La copia del servidor se almacena en esta computadora; no es un respaldo en la nube.</p><dl><div><dt>Estado</dt><dd>'+esc($('#sync-copy').textContent)+'</dd></div><div><dt>Última copia confirmada</dt><dd>'+(state.syncedAt?datetime(state.syncedAt):'Todavía no se ha creado')+'</dd></div></dl></div><div class="button-group">'+btn('Actualizar copia ahora','sync','','primary')+btn('Ver configuración','open-settings')+'</div>','ALMACENAMIENTO');
+  dialog(heading,'<div class="storage-status-detail">'+svg('backup')+'<p>Azora cifra los registros antes de guardarlos en el navegador y en el servidor de esta computadora. No es un respaldo en la nube.</p><dl><div><dt>Estado</dt><dd>'+esc($('#sync-copy').textContent)+'</dd></div><div><dt>Última copia confirmada</dt><dd>'+(state.syncedAt?datetime(state.syncedAt):'Todavía no se ha creado')+'</dd></div></dl></div><div class="button-group">'+btn('Actualizar copia ahora','sync','','primary')+btn('Ver configuración','open-settings')+'</div>','ALMACENAMIENTO');
 });
 window.addEventListener('hashchange', async () => {
   const target = location.hash.slice(1);
@@ -519,10 +526,21 @@ document.addEventListener('keydown', event => {
   if (!state || editor.open || $('#confirmation').open || event.ctrlKey || event.metaKey || event.altKey || document.activeElement?.isContentEditable || hasUnsavedChanges()) return;
   if (!['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) && event.key.toLowerCase() === 'n') { event.preventDefault(); appointmentDialog(); }
 });
-channel?.addEventListener('message', async () => { const latest = await readWorkspace(); if (latest && (latest.generation !== state?.generation || latest.revision !== state?.revision)) { const changed = latest.generation !== state?.generation; state = latest; if (changed && !editor.open && !hasUnsavedChanges()) { render(); toast('Vista actualizada con los cambios de otra pestaña.'); } syncStatus(); } });
+channel?.addEventListener('message', async () => {
+  if (!isUnlocked()) return;
+  try {
+    const latest = await readWorkspace();
+    if (!isUnlocked() || !state) return;
+    if (latest && (latest.generation !== state.generation || latest.revision !== state.revision)) {
+      const changed = latest.generation !== state.generation; state = latest;
+      if (changed && !editor.open && !hasUnsavedChanges()) { render(); toast('Vista actualizada con los cambios de otra pestaña.'); }
+      syncStatus();
+    }
+  } catch (error) { if (isUnlocked()) toast(error.message); }
+});
 const reminded = new Set();
 async function checkReminders() {
-  if (!state || !('Notification' in window) || Notification.permission !== 'granted') return;
+  if (!state || !isUnlocked() || !('Notification' in window) || Notification.permission !== 'granted') return;
   for (const a of data().appointments.filter(a => a.status === 'scheduled')) {
     const diff = new Date(a.date + 'T' + a.time).getTime() - Date.now();
     const key = a.id + a.date + a.time;
@@ -544,17 +562,32 @@ async function boot() {
   });
   validateData(state.data);
   navigate(location.hash.slice(1) || 'hoy', true);
-  if ('serviceWorker' in navigator) {
-    try { await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }); } catch { toast('La app funciona, pero el modo sin conexión no pudo activarse.'); }
-    navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type === 'open-agenda') navigate('agenda'); });
-  }
   await sync();
   if (new URLSearchParams(location.search).get('action') === 'new') appointmentDialog();
-  setInterval(() => void sync(), 30000);
-  setInterval(() => void checkReminders(), 30000);
   void checkReminders();
 }
-boot().catch(error => {
-  main.innerHTML = '<div class="page">' + empty('No pudimos abrir tus datos', esc(error.message) + '<br>Revisa que el navegador permita almacenar información en este sitio y vuelve a cargar.') + '</div>';
-});
+
+function clearUnlockedView() {
+  state = undefined; recordPatient = ''; selectedAppointment = ''; query = ''; appointmentDraft = null;
+  returnFocus = null; conflict = false; syncError = ''; reminded.clear();
+  if (editor.open) editor.close();
+  const confirm = $('#confirmation');
+  if (confirm.open) confirm.dispatchEvent(new Event('cancel', { cancelable: true }));
+  if (confirm.open) confirm.close();
+  const backup = $('#backup-password-dialog');
+  if (backup.open) backup.dispatchEvent(new Event('cancel', { cancelable: true }));
+  confirm.replaceChildren(); backup.replaceChildren();
+  $('#dialog-content').replaceChildren(); main.replaceChildren();
+  clearTimeout(toastTimer); $('#toast').textContent = ''; $('#toast').classList.remove('show');
+  $('#practice-label').textContent = 'Espacio protegido';
+  $('#practice-label').removeAttribute('title');
+}
+$('#lock-button').addEventListener('click', async () => { if (await mayLeave()) await lockSpace('Cerraste la sesión. Tus registros permanecen cifrados.'); });
+if ('serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+  navigator.serviceWorker.addEventListener('message', e => { if (isUnlocked() && e.data?.type === 'open-agenda') navigate('agenda'); });
+}
+setInterval(() => { if (isUnlocked()) void sync(); }, 30000);
+setInterval(() => { if (isUnlocked()) void checkReminders(); }, 30000);
+void beginAuthentication(boot, clearUnlockedView);
 

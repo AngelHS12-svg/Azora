@@ -41,7 +41,7 @@ test('el tamaño del espacio se comprueba antes de confirmar un guardado local',
 });
 test('un error de IndexedDB puede capturarse durante el arranque, no al importar el módulo', async () => {
   const storage = await import('../db.js');
-  await assert.rejects(storage.readWorkspace(), /indexedDB/);
+  await assert.rejects(storage.readWorkspace(), /Desbloquea/);
   assert.equal(storage.migratePrototype().patients.length, 0);
 });
 test('CSV neutraliza fórmulas, espacios y controles iniciales sin perder comillas', () => {
