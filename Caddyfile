@@ -1,0 +1,4 @@
+{$AZORA_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy azora:4187
+}

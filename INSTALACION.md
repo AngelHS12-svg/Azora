@@ -1,139 +1,112 @@
-# Instalar Azora en la computadora de la universidad
+# Instalar y trasladar Azora
 
-Guía para Windows · Azora 1.3 · 18 de noviembre de 2026.
+Azora 1.4 · Windows · 20 de noviembre de 2026.
 
-Esta versión funciona en tu computadora: no requiere contratar hosting, crear claves de API ni instalar PostgreSQL. El código se descarga de GitHub; los pacientes y cobros se guardan localmente y no viajan con el repositorio.
+En el modo local no necesitas contratar hosting ni conectar pagos. En una computadora compartida utiliza datos ficticios y conserva tus archivos privados fuera del repositorio.
 
-## 1. Preparar el equipo
+## 1. Preparar y clonar
 
-Necesitas:
+Instala [Node.js 24](https://nodejs.org/en/download) y [Git para Windows](https://git-scm.com/downloads/win). Si el laboratorio restringe instalaciones, pide ayuda al responsable del equipo.
 
-- **Node.js 24.x**, que es la versión usada para probar el proyecto. Descárgalo desde [Node.js](https://nodejs.org/en/download) y selecciona la rama 24. Incluye npm y SQLite; no tienes que instalar SQLite por separado.
-- **Git**, desde [Git para Windows](https://git-scm.com/downloads/win).
-- Un navegador actualizado, por ejemplo Edge, Chrome o Brave.
-
-Si la universidad no te permite instalar programas, pide ayuda al encargado del laboratorio. No desactives protecciones ni cambies políticas del equipo para saltarte las restricciones. Usa datos ficticios en equipos compartidos.
-
-Después de instalar, cierra y vuelve a abrir PowerShell. Comprueba:
-
-```powershell
+~~~powershell
 node --version
 npm.cmd --version
 git --version
-```
-
-Node debe indicar `v24...`. Si aparece una versión anterior, actualízala antes de continuar.
-
-## 2. Clonar el código
-
-Abre PowerShell en una carpeta donde tengas permiso de escritura (por ejemplo, una carpeta de proyectos dentro de Documentos):
-
-```powershell
 git clone https://github.com/AngelHS12-svg/Azora.git
 cd Azora
-```
-
-Si el repositorio es privado, inicia sesión mediante el mecanismo que ofrece Git/GitHub. No pegues tokens dentro de la URL del repositorio ni en los archivos de la aplicación.
-
-La primera vez tienes que subir a GitHub los cambios de esta entrega desde tu computadora original; de lo contrario, al clonar recibirás la versión anterior. Esta guía no hace commit ni push por ti.
-
-## 3. Verificar y arrancar
-
-```powershell
+npm.cmd ci
+npm.cmd run setup
 npm.cmd run check
 npm.cmd start
-```
+~~~
 
-No hace falta `npm install`: esta versión no tiene paquetes externos. La verificación ejecuta pruebas de citas, saldos, respaldos y revisión de archivos. Las pruebas usan una base temporal separada.
+Abre **[http://127.0.0.1:4187/](http://127.0.0.1:4187/)**. Node debe ser v24 o superior. npm ci instala las versiones exactas de package-lock.json. Si el repositorio es privado, usa el acceso normal de GitHub; no pongas tokens en la URL.
 
-Cuando aparezca `Azora: http://127.0.0.1:4187/`, abre:
+Los cambios de esta entrega deben estar publicados en el repositorio para recibirlos al clonar. Esta guía no realiza commit ni push.
 
-**[http://127.0.0.1:4187/](http://127.0.0.1:4187/)**
+npm run setup crea .env.local una sola vez. Genera una clave de integración de 32 bytes, una clave de instalación y un par VAPID, sin imprimirlas. Si ya existe, lo conserva. Los servicios externos siguen desactivados hasta configurarlos.
 
-Deja PowerShell abierto mientras utilices el respaldo del servidor. Para detenerlo, presiona **Ctrl+C**. La siguiente vez puedes abrir `Iniciar-Azora.cmd` con doble clic o ejecutar nuevamente `npm.cmd start` desde la carpeta del proyecto.
+No desactives la política de PowerShell: npm.cmd evita el problema de npm.ps1. No necesitas instalar SQLite por separado.
 
-No abras `index.html` con doble clic ni uses Live Server o `python http.server`: no proporcionan la API de respaldo de Azora.
+## 2. Abrir y configurar
 
-## 4. Primer uso
+La terminal debe seguir abierta. Para detener tu instancia, Ctrl+C. Después puedes abrir Iniciar-Azora.cmd o ejecutar npm.cmd start.
 
-Con el servidor funcionando, crea la cuenta propietaria desde la pantalla de acceso: nombre, correo y una frase de contraseña de al menos 15 caracteres. El correo es un identificador; no se verifica ni recibe recuperaciones. No hay usuario ni contraseña predeterminados.
+1. Crea la cuenta propietaria con tu nombre, correo y una frase de al menos 15 caracteres.
+2. Descarga o guarda la clave privada de recuperación y confirma que la conservaste. No la guardes junto con el respaldo ni la compartas.
+3. Configura nombre de consulta, profesional y jornada.
+4. Crea una ficha, programa una cita y registra su atención o un pago recibido.
+5. Abre Configuración → Acceso y respaldos para revisar sesiones, recuperación, segundo factor y copias.
+6. Completa tu aviso y política de conservación en Privacidad y solicitudes.
 
-**Guarda la contraseña antes de continuar. Esta versión no permite cambiarla ni recuperarla. Si la pierdes, tampoco podrás abrir los respaldos cifrados.** No borres `data/` como forma de recuperar acceso.
+La app no envía recuperaciones por correo. La clave privada permite restablecer el acceso y renovar la contraseña; también reinicia el segundo factor si perdiste tu autenticador. Sin contraseña ni clave de recuperación no se pueden abrir los registros.
 
-Si actualizas una instalación anterior, el primer acceso protege sus registros sin descartarlos. Espera a que termine el proceso de cifrado de las copias anteriores. No cierres la ventana durante ese paso.
+Las cuentas anteriores pueden seguir iniciando sesión con su contraseña y crear su clave de recuperación desde Acceso y respaldos. No borres data/ para resolver un problema de acceso.
 
-1. En Configuración, escribe el nombre de tu consulta y el horario de atención.
-2. Crea un paciente desde Pacientes.
-3. Programa una cita desde Jornada o Agenda.
-4. Selecciona la consulta para registrar llegada, añadir una nota o registrar un pago recibido.
-5. Comprueba el estado de guardado en la cabecera. Puedes abrirlo para consultar la última copia confirmada.
+## 3. Guardar y comprobar una copia
 
-Los cobros son registros manuales: la aplicación no cobra tarjetas ni transfiere dinero. Para explorar puedes usar los ejemplos ficticios de la bienvenida, disponibles solamente en un espacio vacío.
+En Acceso y respaldos descarga un JSON cifrado. Guárdalo en una ubicación privada independiente y usa Comprobar un archivo de respaldo para verificar su lectura sin reemplazar registros.
 
-## 5. Pasar tus registros entre computadoras
+Para copias automáticas, define AZORA_BACKUP_DIR en .env.local con una carpeta privada escribible y reinicia Azora. El servidor comprueba cambios cada 30 minutos mientras está encendido. Una carpeta del mismo disco no cubre pérdida del equipo. Revisa el estado y las copias; no se eliminan automáticamente los archivos antiguos.
 
-Clonar GitHub **no copia tus pacientes ni tus notas**. En la computadora de origen:
+Los CSV, comprobantes TXT, exportaciones por paciente y capturas son legibles. No tienen la protección del JSON cifrado.
 
-1. Inicia sesión y abre Configuración → Descargar respaldo cifrado.
-2. Lleva ese archivo por un medio privado autorizado. No lo subas al repositorio.
-3. En la computadora de destino, inicia Azora, crea su cuenta propietaria si aún no existe y abre Configuración → Restaurar respaldo.
-4. Selecciona el JSON y revisa la confirmación. La restauración reemplaza el espacio de destino y conserva una copia anterior para recuperación.
+## 4. Llevar registros a otra computadora
 
-Si el respaldo pertenece a otra cuenta, Azora solicita la contraseña con la que se creó. La cuenta de destino conserva su propio acceso y los registros restaurados se cifran con ella. Los respaldos antiguos sin cifrar se siguen admitiendo; su archivo original permanece legible fuera de Azora. Los CSV y comprobantes tampoco se cifran.
+GitHub lleva el código; el traslado clínico es independiente:
 
-No hay sincronización automática entre ambas computadoras. Si trabajas en las dos, acuerda cuál es la copia principal antes de exportar e importar para no reemplazar trabajo más reciente.
+1. En el origen, descarga y comprueba un respaldo cifrado.
+2. Llévalo por un medio privado autorizado.
+3. En el destino, instala Azora y configura su propia cuenta.
+4. En Configuración → Restaurar respaldo, selecciona el JSON y revisa la confirmación. Reemplaza los registros de destino y conserva una copia anterior cifrada.
+5. Si el archivo es de otro espacio, introduce la contraseña con la que se creó. El acceso de destino permanece igual.
 
-Usa siempre `http://127.0.0.1:4187/` y el mismo perfil del navegador. `localhost`, otro puerto y otro perfil tienen almacenamientos de navegador diferentes. Borrar los datos del sitio o usar navegación privada puede eliminar la copia del navegador.
+Los respaldos antiguos conservan la contraseña y la clave de recuperación de su fecha de creación. Cambiar el acceso actual no modifica archivos ya descargados.
 
-## 6. Datos, instalación PWA y funcionamiento sin conexión
+Para trasladar **la instancia completa del servidor**, detén tu servidor y conserva data/ y .env.local por un medio privado. No los publiques. Copia íntegra la base con su configuración y no arranques dos servidores escribiendo el mismo archivo. En un sistema con WAL, una copia de archivos mientras hay escrituras no equivale a un respaldo consistente.
 
-El servidor crea automáticamente `data/ronda.sqlite`. El nombre interno se conserva por compatibilidad. Los registros y el historial se cifran con AES-GCM tanto en SQLite como en IndexedDB después de configurar el acceso. Los metadatos de cuenta, revisiones y fechas no se cifran. La contraseña tiene un verificador scrypt en el servidor; la clave de descifrado se deriva de ella y solo se mantiene en memoria durante el uso.
+El respaldo clínico JSON no incluye las credenciales de los proveedores ni sustituye la copia privada de .env.local. Sin AZORA_INTEGRATION_KEY no pueden abrirse los contactos de reservas, las suscripciones Push o los secretos TOTP guardados por esa instancia.
 
-Abre e inicia sesión una vez con el servidor funcionando para preparar la caché y la copia local. Después, el mismo navegador puede abrir la interfaz y desbloquear sus datos con la contraseña aunque el servidor se detenga. Si el formulario aún muestra el servidor disponible, pulsa «Volver a comprobar el servidor» para usar el desbloqueo local. Cuando vuelva el servidor, bloquea e inicia sesión para reanudar su respaldo si la sesión ya terminó. No es una copia en la nube ni un respaldo externo.
+No mezcles trabajo de dos instalaciones locales independientes importando archivos sin acordar cuál contiene los cambios actuales. Para varios dispositivos usa una misma instancia HTTPS, descrita en [DESPLIEGUE.md](DESPLIEGUE.md).
 
-Puedes cerrar el acceso con el candado de la cabecera. El bloqueo automático ocurre tras 10 minutos de inactividad o al volver después de un minuto en segundo plano. Al bloquear se cierra el acceso de las otras pestañas del mismo origen. Los formularios sin guardar no se conservan después de un bloqueo automático.
+## 5. PWA y trabajo offline
 
-Cuando el navegador ofrezca instalar Azora, puedes usar su opción de instalación o el botón de la aplicación. Instalarla como PWA no elimina la necesidad de arrancar el servidor para actualizar su respaldo SQLite. La opción y su ubicación dependen del navegador; si no aparece, puedes seguir usándola desde la URL.
+Abre e inicia sesión una vez con servidor disponible para preparar el shell PWA y la copia del navegador. Usa siempre el mismo origen y perfil: localhost, 127.0.0.1 y otros puertos tienen almacenes separados.
 
-## 7. Problemas frecuentes
+Con el servidor detenido puedes recargar desde el Service Worker y desbloquear la copia local con la contraseña. Si el formulario aún ofrece iniciar sesión, pulsa Volver a comprobar el servidor. Al volver el servidor, bloquea e inicia sesión para reanudar la sincronización si la sesión anterior terminó.
 
-| Problema | Qué hacer |
-| --- | --- |
-| `node` o `git` no se reconoce | Instala el programa y vuelve a abrir PowerShell. Si sigue igual, pide ayuda para revisar PATH. |
-| PowerShell impide ejecutar `npm.ps1` | Usa `npm.cmd start` o `npm.cmd run check`. No hace falta desactivar la política de ejecución. |
-| `node:sqlite` no existe o no se puede cargar | Comprueba `node --version`; usa Node.js 24.x. |
-| Aviso `SQLite is an experimental feature` | En la versión de Node utilizada para desarrollo puede aparecer este aviso; por sí solo no indica que Azora falló. Comprueba que se imprimió la URL. |
-| `EADDRINUSE` | El puerto 4187 ya está ocupado. Revisa si Azora ya está abierta en otra terminal; utiliza esa instancia o detén la instancia que tú iniciaste. |
-| La página no abre | Confirma que el servidor sigue abierto y que usas la URL exacta. Recarga la página. |
-| Olvidé la contraseña | No hay recuperación en esta versión; no elimines la base ni la copia del navegador. Busca la frase que guardaste en tu gestor. |
-| Demasiados intentos de acceso | Espera un minuto; el bloqueo persiste aunque reinicies el servidor. |
-| Guardado aquí, copia pendiente | El trabajo sigue en el navegador, pero el servidor no confirmó el respaldo. Inicia el servidor y revisa el estado. Exporta un JSON antes de borrar cualquier dato. |
-| Faltan registros después de clonar | Restaura el respaldo JSON; GitHub solo contiene código. Revisa también URL y perfil del navegador. |
-| No puedo guardar en la carpeta | Clona en una carpeta personal con permiso de escritura, no dentro de Archivos de programa. |
+El segundo factor protege el acceso al servidor. El desbloqueo offline se basa en la contraseña y la copia local; no permite revocación remota de archivos descargados.
 
-Si necesitas un puerto distinto, en una terminal nueva:
+El navegador puede ofrecer instalar Azora. Instalarla no mantiene encendido el servidor ni activa Push por sí solo. Los recordatorios con la app cerrada necesitan la configuración VAPID, permiso del dispositivo, soporte del navegador y servidor funcionando.
 
-```powershell
-$env:PORT = '4188'
-npm.cmd start
-```
+## 6. Actualizar
 
-Abre entonces `http://127.0.0.1:4188/`. Ese origen tiene un almacenamiento de navegador distinto; no lo alternes sin descargar antes un respaldo. Para volver al puerto normal, usa una terminal nueva sin definir PORT.
+Descarga y comprueba un respaldo antes de actualizar. Detén tu instancia:
 
-## 8. Actualizar el código
-
-Antes de actualizar, descarga un respaldo JSON. Detén tu instancia con Ctrl+C y, si no hiciste cambios al código en esa computadora:
-
-```powershell
+~~~powershell
 git pull --ff-only
+npm.cmd ci
+npm.cmd run setup
 npm.cmd run check
 npm.cmd start
-```
+~~~
 
-Si Git avisa de cambios locales o conflictos, no ejecutes comandos de borrado o reset para resolverlos: conserva tus cambios y revísalos primero. La carpeta `data/` no se elimina al actualizar. La aplicación renueva su caché PWA; recarga después de actualizar.
+setup conserva las claves existentes. Si hay cambios locales o conflictos de Git, revísalos antes de actualizar; no uses reset ni borres data/. Recarga la PWA después de actualizar.
 
-## 9. Límites de seguridad
+## Problemas frecuentes
 
-Es una versión local con inicio de sesión y cifrado de registros, para demostración y validación. No la expongas a Internet ni a la red de la universidad: faltan servidor HTTPS, recuperación de cuenta y revisión para acceso remoto. No añadas datos clínicos reales en una computadora compartida. Para uso real se requiere revisión de seguridad, protección de datos y respaldo seguro externo. La publicación en tiendas, el acceso desde el teléfono y la sincronización entre equipos siguen pendientes.
+| Síntoma | Acción |
+| --- | --- |
+| node:sqlite no existe | Instala Node 24 y vuelve a abrir la terminal. |
+| npm.ps1 bloqueado | Ejecuta npm.cmd, sin cambiar políticas del sistema. |
+| EADDRINUSE | Revisa si ya tienes Azora funcionando; usa o detén tu propia instancia. |
+| MFA no disponible | Ejecuta setup y reinicia con npm start para cargar .env.local. |
+| Clave de recuperación rechazada | Usa la clave más reciente del espacio; un respaldo antiguo conserva su acceso anterior. |
+| Copia pendiente | Conserva la copia local, inicia sesión con servidor disponible y revisa conflictos antes de reemplazar. |
+| Registros ausentes tras clonar | GitHub no incluye pacientes; importa tu respaldo privado. |
+| La página no abre | Deja la terminal funcionando y utiliza la URL exacta. |
+| Reservas o pagos pendientes de conexión | Es intencional hasta conectar proveedores; sigue DESPLIEGUE.md. |
 
-Consulta también [SEGURIDAD.md](SEGURIDAD.md) para saber qué no subir a GitHub.
+Para otro puerto define $env:PORT = '4188' en una terminal nueva antes de iniciar. No alternes de origen sin un respaldo.
+
+Consulta [SEGURIDAD.md](SEGURIDAD.md) antes de usar expedientes reales o compartir el repositorio.

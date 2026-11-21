@@ -12,6 +12,9 @@ azora-respaldo-*.json
 azora-movimientos-*.csv
 azora-comprobante-*.txt
 comprobante-azora.txt
+azora-clave-recuperacion*.txt
+azora-expediente*.txt
+azora-reserva*.txt
 
 # Configuración privada y credenciales
 .env

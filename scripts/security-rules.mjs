@@ -6,7 +6,7 @@ export function privatePath(file) {
     || /(^|\/)\.env(?:\..*)?$/i.test(path) && !path.endsWith('.env.example')
     || /\.(sqlite(?:3)?(?:-.*)?|db(?:-.*)?|pem|key|p12|pfx|jks|keystore|zip|7z|docx)$/i.test(path)
     || /(^|\/)(?:.*credentials.*|.*service-account.*)\.json$/i.test(path)
-    || /(^|\/)(?:azora-respaldo-.*\.json|azora-movimientos-.*\.csv|azora-comprobante-.*\.txt|(?:azora|ronda)-.*\.jpg)$/i.test(path);
+    || /(^|\/)(?:azora-respaldo-.*\.json|azora-movimientos-.*\.csv|azora-(?:comprobante|expediente|reserva|clave-recuperacion).*\.txt|(?:azora|ronda)-.*\.jpg)$/i.test(path);
 }
 
 export function secretKinds(text) {
@@ -16,6 +16,10 @@ export function secretKinds(text) {
     ['Clave de Google', /AIza[0-9A-Za-z_-]{30,}/],
     ['Clave de API', /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{24,}/],
     ['Clave privada', /-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/],
+    ['Clave de Stripe', /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/],
+    ['Secreto de webhook', /\bwhsec_[A-Za-z0-9]{16,}/],
+    ['Clave de Resend', /\bre_[A-Za-z0-9]{24,}/],
+    ['Clave de recuperación de Azora', /\bAZR-(?:[A-F0-9]{8}-){7}[A-F0-9]{8}\b/],
   ];
   return rules.filter(([, pattern]) => pattern.test(text)).map(([name]) => name);
 }

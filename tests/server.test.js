@@ -5,6 +5,8 @@ import { once } from 'node:events';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { sampleData } from '../domain.js';
@@ -41,6 +43,33 @@ test('API protegida: migración cifrada, sesión, CSRF, persistencia y archivos 
     const response = await request('/api/auth/login', 'POST', { email: 'pruebas@example.test', password });
     assert.equal(response.status, 200); cookie = response.headers.get('set-cookie').split(';')[0]; csrf = (await response.json()).csrf;
   };
+  const rejectRevokedUpload = async (endpoint, payload) => {
+    // Se retiene parte del cuerpo hasta demostrar que la API ya validó la sesión.
+    // Solo se consulta y modifica la base temporal de esta prueba.
+    const probe = new DatabaseSync(filename);
+    const marker = Date.now() - 5000;
+    probe.prepare('UPDATE sessions SET touched_at=?').run(marker);
+    const body = JSON.stringify(payload);
+    let upload;
+    const response = new Promise((resolve, reject) => {
+      upload = http.request(base + endpoint, { method: 'PUT', agent: false, headers: { Cookie: cookie, Origin: base, 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, 'Content-Length': Buffer.byteLength(body) } }, result => { result.resume(); resolve(result.statusCode); });
+      upload.setTimeout(7000, () => upload.destroy(new Error('La subida temporal no terminó.')));
+      upload.on('error', reject);
+      upload.write(body.slice(0, 1));
+    });
+    void response.catch(() => {});
+    try {
+      const deadline = Date.now() + 5000;
+      while ((probe.prepare('SELECT MAX(touched_at) touched FROM sessions').get().touched || 0) <= marker) {
+        if (Date.now() > deadline) throw new Error('La API no recibió la subida temporal.');
+        await delay(10);
+      }
+      assert.equal((await request('/api/auth/logout', 'POST', {})).status, 200);
+      upload.end(body.slice(1));
+      assert.equal(await response, 401, 'Una subida iniciada antes de cerrar sesión no debe guardar después del cierre.');
+      await login();
+    } finally { upload.destroy(); probe.close(); }
+  };
   try {
     await start();
     trace('servidor listo');
@@ -60,7 +89,9 @@ test('API protegida: migración cifrada, sesión, CSRF, persistencia y archivos 
     for (const row of migration.records) {
       const endpoint = '/api/migration/' + row.kind + '/' + row.revision;
       const data = (await (await request(endpoint)).json()).data;
-      assert.equal((await request(endpoint, 'PUT', { data: await seal(data, key, config.id, 'server-data') })).status, 200);
+      const payload = { data: await seal(data, key, config.id, 'server-data') };
+      await rejectRevokedUpload(endpoint, payload);
+      assert.equal((await request(endpoint, 'PUT', payload)).status, 200);
     }
     assert.equal((await request('/api/migration/finish', 'POST', {})).status, 200);
     trace('migración terminada');
@@ -69,6 +100,7 @@ test('API protegida: migración cifrada, sesión, CSRF, persistencia y archivos 
     assert.equal((await unseal(restored.data, key, config.id, 'server-data')).patients[0].name, legacy.patients[0].name);
     const encrypted = await seal(legacy, key, config.id, 'server-data');
     assert.equal((await request('/api/state', 'PUT', { revision: 3, data: encrypted })).status, 200);
+    await rejectRevokedUpload('/api/state', { revision: 4, data: encrypted });
     assert.equal((await request('/api/state', 'PUT', { revision: 3, data: encrypted })).status, 409);
     assert.equal((await request('/api/state', 'PUT', { revision: 4, data: legacy })).status, 400);
     assert.equal((await request('/api/state', 'PUT', { revision: 4, data: { ...encrypted, accountId: 'otro-espacio' } })).status, 400);

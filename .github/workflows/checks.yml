@@ -13,5 +13,9 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Instalar versiones del lockfile
+        run: npm ci
       - name: Pruebas y revisión de archivos
         run: npm run check
+      - name: Revisar vulnerabilidades de dependencias
+        run: npm audit --omit=dev

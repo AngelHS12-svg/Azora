@@ -1,7 +1,10 @@
 import { readWorkspace, saveWorkspace, saveRecovery, readRecovery, migratePrototype, withWorkspaceLock } from './db.js';
 import { uid, localDate, emptyData, sampleData, validateData, paidFor, balanceFor, cents, minutes, STATUSES, METHODS, appointmentHasHistory, validateAppointmentChange, csvCell } from './domain.js';
 import { prepareChange, acknowledgeBackup } from './workspace.js';
-import { beginAuthentication, isUnlocked, authenticatedRequest, hasServerSession, refreshServerSession, lockSpace, accountInfo, encryptedBackup, openBackup } from './auth-client.js';
+import { beginAuthentication, isUnlocked, authenticatedRequest, hasServerSession, refreshServerSession, lockSpace, accountInfo, encryptedBackup, openBackup, requestIdentity } from './auth-client.js';
+import { renderSecurityCenter, bindSecurityCenter } from './security-ui.js';
+import { renderPrivacy, bindPrivacy } from './privacy-ui.js';
+import { renderOnlineCenter, bindOnlineCenter } from './online-ui.js';
 
 const $ = selector => document.querySelector(selector);
 const main = $('#main'), editor = $('#editor');
@@ -93,7 +96,8 @@ async function sync() {
     }
     });
   } catch (error) {
-    if (error.status === 409) { conflict = true; if (section === 'ajustes') render(); toast('Hay cambios en otro navegador. Revisa el respaldo en Configuración.'); }
+    if (error.code === 'BOOKING_CONFLICT') { syncError = error.message; toast(error.message); }
+    else if (error.status === 409) { conflict = true; if (section === 'ajustes') render(); toast('Hay cambios en otro navegador. Revisa el respaldo en Configuración.'); }
     else syncError = error.message;
   } finally { syncBusy = false; syncStatus(); }
   if (state?.dirty && isUnlocked() && !syncError && !conflict && hasServerSession()) queueMicrotask(sync);
@@ -105,7 +109,13 @@ async function commit(mutator, message, expectedGeneration = state.generation, r
   try {
     await withWorkspaceLock(async () => {
     const current = await readWorkspace() || state;
-    const nextState = prepareChange(current, expectedGeneration, mutator);
+    const nextState = prepareChange(current, expectedGeneration, d => {
+      const previousAudit = d.audit || [];
+      mutator(d);
+      const importedAudit = d.audit || [];
+      const combined = [...new Map([...previousAudit, ...importedAudit].map(row => [row.id, row])).values()];
+      d.audit = [...combined, { id: uid(), at: new Date().toISOString(), actor: accountInfo()?.name || 'Cuenta propietaria', action: message || 'Registros actualizados.' }];
+    });
     if (recovery) await saveRecovery(current);
     await saveWorkspace(nextState);
     if (!isUnlocked()) return;
@@ -185,7 +195,7 @@ function renderRecord() {
   const notes = data().notes.filter(n => n.patientId === p.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const visits = sorted(data().appointments.filter(a => a.patientId === p.id)).reverse();
   return '<div class="page">' + heading(esc(p.name), 'Expediente del paciente', btn('Todos los pacientes', 'patients')) +
-    '<div class="record-layout"><aside class="panel record-sidebar"><div class="avatar">' + esc(initials(p.name)) + '</div><h2>Ficha del paciente</h2>' + (p.archived ? '<span class="badge cancelled">Archivado</span>' : '') + '<dl><dt>Teléfono</dt><dd>' + esc(p.phone || 'Sin registrar') + '</dd><dt>Correo</dt><dd>' + esc(p.email || 'Sin registrar') + '</dd><dt>Fecha de nacimiento</dt><dd>' + esc(p.birthDate ? recordDate(p.birthDate) : 'Sin registrar') + '</dd><dt>Alergias</dt><dd>' + esc(p.allergies || 'Sin registrar') + '</dd><dt>Antecedentes</dt><dd>' + esc(p.background || 'Sin registrar') + '</dd></dl><div class="button-group">' + btn('Editar ficha', 'edit-patient', p.id) + btn(p.archived ? 'Reactivar' : 'Archivar', 'archive-patient', p.id, 'link') + '</div></aside><div class="record-content"><section class="panel"><div class="section-heading"><h2>Notas de evolución</h2>' + btn('Añadir nota', 'patient-note', p.id, 'small primary') + '</div>' + (notes.length ? notes.map(n => '<article class="note"><time>' + datetime(n.createdAt) + '</time><p>' + esc(n.content) + '</p>' + (n.plan ? '<small>PLAN DE SEGUIMIENTO</small><p>' + esc(n.plan) + '</p>' : '') + (n.appointmentId ? '<small>Consulta: ' + esc(appointment(n.appointmentId)?.service) + '</small>' : '') + '</article>').join('') : empty('Sin notas de seguimiento', 'Agrega una nota después de cada consulta.')) + '</section><section class="panel"><div class="section-heading"><h2>Historial de consultas</h2>' + (!p.archived ? btn('Agendar', 'patient-appointment', p.id, 'small') : '') + '</div>' + (visits.length ? visits.map(a => '<article class="note"><div class="toolbar"><span><strong>' + esc(a.service) + '</strong><small class="muted"> · ' + recordDate(a.date) + ' · ' + a.time + '</small></span>' + badge(a) + '</div><div class="button-group">' + btn('Ver cita', 'edit-appointment', a.id, 'small') + (balanceFor(data(), a) ? btn('Registrar pago · ' + money(balanceFor(data(), a)), 'payment', a.id, 'small') : '') + '</div></article>').join('') : empty('Sin consultas registradas', 'Su historial aparecerá al programar una cita.')) + '</section></div></div></div>';
+    '<div class="record-layout"><aside class="panel record-sidebar"><div class="avatar">' + esc(initials(p.name)) + '</div><h2>Ficha del paciente</h2>' + (p.archived ? '<span class="badge cancelled">Archivado</span>' : '') + '<dl><dt>Teléfono</dt><dd>' + esc(p.phone || 'Sin registrar') + '</dd><dt>Correo</dt><dd>' + esc(p.email || 'Sin registrar') + '</dd><dt>Fecha de nacimiento</dt><dd>' + esc(p.birthDate ? recordDate(p.birthDate) : 'Sin registrar') + '</dd><dt>Alergias</dt><dd>' + esc(p.allergies || 'Sin registrar') + '</dd><dt>Antecedentes</dt><dd>' + esc(p.background || 'Sin registrar') + '</dd></dl><div class="button-group">' + btn('Editar ficha', 'edit-patient', p.id) + btn(p.archived ? 'Reactivar' : 'Archivar', 'archive-patient', p.id, 'link') + '</div></aside><div class="record-content"><section class="panel"><div class="section-heading"><h2>Notas de evolución</h2>' + btn('Añadir nota', 'patient-note', p.id, 'small primary') + '</div>' + (notes.length ? notes.map(n => '<article class="note"><time>' + datetime(n.createdAt) + (n.author ? ' · ' + esc(n.author) : '') + '</time>' + (n.amendsId ? '<div class="verification-result"><strong>Enmienda · original conservado</strong><p>' + esc(n.reason) + '</p></div>' : '') + '<p>' + esc(n.content) + '</p>' + (n.plan ? '<small>PLAN DE SEGUIMIENTO</small><p>' + esc(n.plan) + '</p>' : '') + (n.appointmentId ? '<small>Consulta: ' + esc(appointment(n.appointmentId)?.service) + '</small>' : '') + (!n.amendsId ? btn('Añadir enmienda', 'amend-note', n.id, 'small') : '') + '</article>').join('') : empty('Sin notas de seguimiento', 'Agrega una nota después de cada consulta.')) + '</section><section class="panel"><div class="section-heading"><h2>Historial de consultas</h2>' + (!p.archived ? btn('Agendar', 'patient-appointment', p.id, 'small') : '') + '</div>' + (visits.length ? visits.map(a => '<article class="note"><div class="toolbar"><span><strong>' + esc(a.service) + '</strong><small class="muted"> · ' + recordDate(a.date) + ' · ' + a.time + '</small></span>' + badge(a) + '</div><div class="button-group">' + btn('Ver cita', 'edit-appointment', a.id, 'small') + (balanceFor(data(), a) ? btn('Registrar pago · ' + money(balanceFor(data(), a)), 'payment', a.id, 'small') : '') + '</div></article>').join('') : empty('Sin consultas registradas', 'Su historial aparecerá al programar una cita.')) + '</section></div></div></div>';
 }
 function renderPayments() {
   const pending = sorted(data().appointments.filter(a => balanceFor(data(), a) > 0));
@@ -194,7 +204,7 @@ function renderPayments() {
   const month = ledger.filter(p => !p.voidedAt && localDate(new Date(p.createdAt)).slice(0, 7) === localDate().slice(0, 7)).reduce((sum, p) => sum + p.amountCents, 0);
   return '<div class="page">' + heading('Cobros', 'Consulta saldos pendientes y registra los pagos que ya recibiste.', btn('Exportar movimientos ↓', 'export-payments'), '') +
     sampleNotice() + stats([['Pendiente de cobro', moneyMarkup(pending.reduce((sum, a) => sum + balanceFor(data(), a), 0)), countLabel(pending.length,'consulta con saldo','consultas con saldo')], ['Recibido este mes', moneyMarkup(month), new Date().toLocaleDateString('es-MX',{month:'long',year:'numeric'})], ['Recibido acumulado', moneyMarkup(received), 'Pagos válidos · no incluye anulaciones']]) +
-    '<div class="toolbar"><div class="button-group">' + btn('Saldos pendientes (' + pending.length + ')', 'ledger-pending', '', ledgerFilter === 'pending' ? 'primary' : '') + btn('Movimientos (' + ledger.length + ')', 'ledger-history', '', ledgerFilter === 'history' ? 'primary' : '') + '</div><small class="muted">Registro manual · no procesa tarjetas</small></div><section class="panel">' +
+    '<div class="toolbar"><div class="button-group">' + btn('Saldos pendientes (' + pending.length + ')', 'ledger-pending', '', ledgerFilter === 'pending' ? 'primary' : '') + btn('Movimientos (' + ledger.length + ')', 'ledger-history', '', ledgerFilter === 'history' ? 'primary' : '') + '</div><small class="muted">Pagos registrados y anticipos confirmados</small></div><section class="panel">' +
     (ledgerFilter === 'pending' ? (pending.length ? '<div class="table-wrap"><table><thead><tr><th>Paciente</th><th>Consulta</th><th>Costo</th><th>Recibido</th><th>Saldo</th><th></th></tr></thead><tbody>' + pending.map(a => '<tr><td><strong>' + esc(patientName(a.patientId)) + '</strong></td><td>' + esc(a.service) + '<small>' + recordDate(a.date) + ' · ' + a.time + '</small></td><td>' + money(a.priceCents) + '</td><td>' + money(paidFor(data(), a.id)) + '</td><td><strong>' + money(balanceFor(data(), a)) + '</strong></td><td>' + btn('Registrar pago', 'payment', a.id, 'small primary') + '</td></tr>').join('') + '</tbody></table></div>' : empty('Tus cuentas están al día', 'No hay saldos pendientes de las consultas activas.')) :
       (ledger.length ? '<div class="table-wrap"><table><thead><tr><th>Fecha y folio</th><th>Paciente</th><th>Importe</th><th>Método</th><th>Acciones</th></tr></thead><tbody>' + ledger.map(p => '<tr><td>' + datetime(p.createdAt) + '<small>' + 'AZ-' + esc(p.id.slice(0, 8).toUpperCase()) + '</small></td><td>' + esc(patientName(appointment(p.appointmentId).patientId)) + (p.voidedAt ? '<small>Anulado: ' + esc(p.voidReason) + '</small>' : '') + '</td><td><strong>' + money(p.amountCents) + '</strong>' + (p.voidedAt ? '<span class="badge cancelled">Anulado</span>' : '') + '</td><td>' + esc(p.method) + '</td><td><div class="button-group">' + btn('Ver comprobante', 'receipt', p.id, 'small') + (!p.voidedAt ? btn('Anular', 'void-payment', p.id, 'small link') : '') + '</div></td></tr>').join('') + '</tbody></table></div>' : empty('Sin movimientos todavía', 'Los pagos y anticipos recibidos aparecerán aquí.'))) + '</section></div>';
 }
@@ -203,31 +213,37 @@ function renderSettings() {
   return '<div class="page">' + heading('Configuración', 'Datos de tu consulta, avisos y copias de respaldo.') +
     (conflict ? '<div class="notice"><strong>Hay cambios guardados desde otro navegador.</strong> Tu versión local sigue protegida. Descárgala antes de cargar la versión del servidor.<div class="button-group">' + btn('Descargar mis datos locales', 'export-backup') + btn('Cargar versión del servidor', 'resolve-conflict') + '</div></div>' : '') +
     '<div class="settings-grid"><section class="panel settings-card"><h2>Datos de la consulta</h2><form id="settings-form"><label>Nombre del espacio<input name="practice" value="' + esc(s.practice) + '" required maxlength="100"></label><label>Profesional<input name="professional" value="' + esc(s.professional) + '" maxlength="120"></label><div class="form-row"><label>Inicio de jornada<input name="start" type="time" value="' + s.start + '" required></label><label>Fin de jornada<input name="end" type="time" value="' + s.end + '" required></label></div><label>Avisar antes de la cita<select name="reminderMinutes">' + [5, 10, 15, 30, 60].map(n => '<option value="' + n + '"' + (n === s.reminderMinutes ? ' selected' : '') + '>' + n + ' minutos</option>').join('') + '</select></label><div class="form-error" role="alert" hidden></div><button class="btn primary" type="submit">Guardar configuración</button></form></section>' +
-    '<section class="panel settings-card"><h2>Datos y respaldo</h2><p>Tus registros se guardan cifrados en este navegador. Con una sesión activa, el servidor local conserva otra copia cifrada en esta computadora. Descarga un respaldo cifrado para guardarlo por separado.</p><div class="info-line"><strong>Estado actual</strong><br><span id="settings-sync-copy">' + esc($('#sync-copy').textContent) + '</span><br><small id="settings-sync-time">' + (state.syncedAt ? 'Último respaldo: ' + datetime(state.syncedAt) : 'Todavía no hay un respaldo confirmado.') + '</small></div><div class="button-group">' + btn('Respaldar ahora', 'sync') + btn('Descargar respaldo cifrado', 'export-backup') + '</div><label>Restaurar respaldo<input id="import-backup" type="file" accept=".json,application/json"></label><p>Antes de restaurar se conserva una copia de recuperación de tu información actual.</p><div class="button-group">' + btn('Recuperar copia anterior', 'recover') + '</div></section>' +
-    '<section class="panel settings-card"><h2>Recordatorios de citas</h2><p>Recibe avisos locales mientras Azora está abierta. El navegador solicita permiso solo cuando activas esta opción.</p><div class="button-group">' + btn('Permitir avisos de citas', 'enable-notifications') + '</div><p>Permiso: ' + ('Notification' in window ? esc(Notification.permission) : 'No disponible en este navegador') + '. Los avisos con la aplicación cerrada y los mensajes al paciente requieren un servicio Push externo.</p></section><section class="panel settings-card"><h2>Acerca de esta versión</h2><p>Azora 1.3 · acceso protegido local para una práctica independiente. Agenda, pacientes, notas de seguimiento, pagos manuales y exportación de comprobantes.</p><div class="info-line">El servidor acepta conexiones únicamente desde esta computadora. El respaldo no es una cuenta en la nube.</div><div class="info-line">Los pagos se registran manualmente. Los cargos y las devoluciones se realizan por fuera de Azora.</div><p>La cuenta propietaria protege este espacio local. No se ha publicado un servidor ni se sincronizan computadoras por Internet.</p></section><section class="panel settings-card"><h2>Acceso y protección</h2><div class="security-account"><strong>' + esc(accountInfo()?.name) + '</strong>' + esc(accountInfo()?.email) + '</div><p>El navegador y el servidor guardan registros cifrados. La clave de descifrado solo está en memoria mientras trabajas. El bloqueo automático retira esa clave.</p><p>Conserva tu contraseña: esta versión no tiene recuperación por correo ni cambio de contraseña. Los CSV y comprobantes compartidos no están cifrados.</p><div class="button-group">' + btn('Bloquear y cerrar sesión', 'lock-space') + '</div></section></div></div>';
+    '<section class="panel settings-card"><h2>Datos y respaldo</h2><p>Tus registros se guardan cifrados en este navegador. Con una sesión activa, el servidor de tu consulta conserva otra copia cifrada. Descarga un respaldo cifrado para guardarlo por separado.</p><div class="info-line"><strong>Estado actual</strong><br><span id="settings-sync-copy">' + esc($('#sync-copy').textContent) + '</span><br><small id="settings-sync-time">' + (state.syncedAt ? 'Último respaldo: ' + datetime(state.syncedAt) : 'Todavía no hay un respaldo confirmado.') + '</small></div><div class="button-group">' + btn('Respaldar ahora', 'sync') + btn('Descargar respaldo cifrado', 'export-backup') + '</div><label>Restaurar respaldo<input id="import-backup" type="file" accept=".json,application/json"></label><p>Antes de restaurar se conserva una copia de recuperación de tu información actual.</p><div class="button-group">' + btn('Recuperar copia anterior', 'recover') + '</div></section>' +
+    '<section class="panel settings-card"><h2>Recordatorios de citas</h2><p>Recibe avisos locales mientras Azora está abierta. El navegador solicita permiso solo cuando activas esta opción.</p><div class="button-group">' + btn('Permitir avisos de citas', 'enable-notifications') + '</div><p>Permiso: ' + ('Notification' in window ? esc(Notification.permission) : 'No disponible en este navegador') + '. Los avisos con la aplicación cerrada y los mensajes al paciente requieren un servicio Push externo.</p></section><section class="panel settings-card"><h2>Acerca de esta versión</h2><p>Azora 1.4 · una cuenta propietaria por consulta. Agenda, expedientes, pagos y reservas con acceso protegido.</p><div class="info-line">Consulta el estado de reservas, correo, pagos y Push en Reservas y servicios. Cada conexión requiere su configuración.</div><div class="info-line">Los pagos manuales corresponden a dinero recibido. Los anticipos en línea se incorporan tras la confirmación firmada de Stripe; las devoluciones se gestionan con el proveedor.</div><p>La instalación local funciona en esta computadora. La versión por Internet requiere un servidor privado con HTTPS y almacenamiento persistente.</p></section><section class="panel settings-card"><h2>Acceso, recuperación y respaldos</h2><p>Actualiza tu contraseña, configura la recuperación, controla las sesiones y comprueba tus copias cifradas.</p><div class="button-group">' + btn('Abrir acceso y respaldos', 'security-center', '', 'primary') + '</div></section></div></div>';
 }
 function render() {
   if (!state || !isUnlocked()) return;
   $('#practice-label').textContent = data().settings.practice;
-  document.title = 'Azora · ' + ({ hoy: 'Jornada', agenda: 'Agenda', personas: recordPatient ? 'Expediente' : 'Pacientes', cobros: 'Cobros', ajustes: 'Configuración' }[section]);
+  document.title = 'Azora · ' + ({ hoy: 'Jornada', agenda: 'Agenda', personas: recordPatient ? 'Expediente' : 'Pacientes', cobros: 'Cobros', ajustes: 'Configuración', proteccion: 'Acceso y respaldos', privacidad: 'Privacidad', servicios: 'Reservas y servicios' }[section]);
   document.querySelectorAll('[data-section]').forEach(el => { el.classList.toggle('is-active', el.dataset.section === section); if(el.dataset.section === section) el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current'); });
-  main.innerHTML = section === 'hoy' ? renderToday() : section === 'agenda' ? renderAgenda() : section === 'personas' ? (recordPatient ? renderRecord() : renderPatients()) : section === 'cobros' ? renderPayments() : renderSettings();
+  main.innerHTML = section === 'servicios' ? renderOnlineCenter() : section === 'proteccion' ? renderSecurityCenter(data()) : section === 'privacidad' ? renderPrivacy(data()) : section === 'hoy' ? renderToday() : section === 'agenda' ? renderAgenda() : section === 'personas' ? (recordPatient ? renderRecord() : renderPatients()) : section === 'cobros' ? renderPayments() : renderSettings();
+  if (section === 'proteccion') bindSecurityCenter({ exportBackup, commit, refresh: render });
+  if (section === 'privacidad') bindPrivacy({ commit });
+  if (section === 'servicios') bindOnlineCenter({ getData: data, commit, prepareForm, generation: () => state?.generation });
+  if (section === 'ajustes') main.querySelector('.settings-grid').insertAdjacentHTML('afterbegin', '<section class="panel settings-card"><h2>Reservas y servicios conectados</h2><p>Revisa las reservas recibidas, publica disponibilidad y administra los avisos y pagos del proveedor.</p><a href="#servicios" data-section="servicios" class="btn primary">Abrir reservas y servicios</a></section>');
+  if (section === 'hoy') main.querySelector('.page-heading>div')?.insertAdjacentHTML('beforeend', '<a href="#servicios" data-section="servicios" class="inbox-link">Revisar reservas recibidas</a>');
   main.querySelectorAll('form').forEach(form => { form.dataset.generation = state.generation; prepareForm(form); });
   $('#practice-label').title = data().settings.practice;
   main.querySelectorAll('table').forEach(table => table.querySelectorAll('th').forEach((th, index) => { table.querySelectorAll('tbody tr').forEach(row=>{if(row.children[index])row.children[index].dataset.label=th.textContent;}); if (/MXN|Importe|Costo|Recibido|Saldo/.test(th.textContent)) { th.classList.add('numeric'); table.querySelectorAll('tbody tr').forEach(row => row.children[index]?.classList.add('numeric')); } }));
   syncStatus();
 }
 function navigate(target, replace = false) {
-  section = ['hoy', 'agenda', 'personas', 'cobros', 'ajustes'].includes(target) ? target : 'hoy';
+  section = ['hoy', 'agenda', 'personas', 'cobros', 'ajustes', 'proteccion', 'privacidad', 'servicios'].includes(target) ? target : 'hoy';
   if (section !== 'personas') recordPatient = '';
   if (location.hash !== '#' + section) history[replace ? 'replaceState' : 'pushState'](null, '', '#' + section);
   render(); window.scrollTo({ top: 0 });
 }
 const formChanged = form => !!form && JSON.stringify([...new FormData(form)]) !== form.dataset.initial;
-function hasUnsavedChanges() { return (editor.open && formChanged(editor.querySelector('form'))) || formChanged($('#settings-form')); }
+function hasUnsavedChanges() { return (editor.open && formChanged(editor.querySelector('form'))) || formChanged($('#settings-form')) || [...main.querySelectorAll('[data-track-changes]')].some(formChanged); }
 async function mayLeave() {
   if (editor.open && !(await closeEditor())) return false;
   if (formChanged($('#settings-form')) && !(await askConfirmation('¿Salir sin guardar?', 'Los cambios de configuración todavía no se guardaron. Puedes seguir editando o descartarlos.', 'Salir sin guardar', true))) return false;
+  if ([...main.querySelectorAll('[data-track-changes]')].some(formChanged) && !(await askConfirmation('Hay información sin guardar', 'El documento o la solicitud que estás escribiendo todavía no se guardó.', 'Salir sin guardar', true))) return false;
   return true;
 }
 async function navigateSafely(target) { if (await mayLeave()) { recordPatient = ''; navigate(target); } }
@@ -252,6 +268,8 @@ function formSection(title, description = '') { return '<div class="form-section
 function patientDialog(id = '', after = '') {
   const p = patient(id) || { name: '', phone: '', email: '', birthDate: '', background: '', allergies: '' };
   dialog(id ? 'Editar ficha' : 'Agregar paciente', (after === 'appointment' ? '<p class="form-flow-context">Primero crea la ficha del paciente. Después volverás al horario de su cita.</p>' : '') + '<form id="patient-form" data-id="' + id + '" data-after="' + after + '">' + formSection('Identificación', 'El nombre es obligatorio. Puedes completar los demás datos después.') + '<label>Nombre completo<input name="name" required maxlength="120" value="' + esc(p.name) + '" autocomplete="name"></label><div class="form-row"><label>Teléfono <span class="optional">Opcional</span><input name="phone" type="tel" autocomplete="tel" maxlength="40" value="' + esc(p.phone) + '"></label><label>Fecha de nacimiento <span class="optional">Opcional</span><input name="birthDate" type="date" max="' + localDate() + '" value="' + p.birthDate + '"></label></div><label>Correo electrónico <span class="optional">Opcional</span><input name="email" type="email" autocomplete="email" maxlength="150" value="' + esc(p.email) + '"></label>' + formSection('Información para la atención', 'Registra solo lo que necesites para dar seguimiento a sus consultas.') + '<label>Alergias o alertas <span class="optional">Opcional</span><textarea name="allergies" maxlength="2000" rows="2">' + esc(p.allergies) + '</textarea></label><label>Antecedentes relevantes <span class="optional">Opcional</span><textarea name="background" maxlength="10000" rows="3">' + esc(p.background) + '</textarea></label>' + formEnd(id ? 'Guardar cambios de la ficha' : 'Crear ficha de paciente'));
+  $('#patient-form .form-error').insertAdjacentHTML('beforebegin', formSection('Aviso de privacidad', 'Registra la entrega solo cuando se haya realizado.') + '<label>Fecha de entrega del aviso <span class="optional">Opcional</span><input name="privacyAcknowledgedAt" type="date" max="' + localDate() + '" value="' + esc(p.privacyAcknowledgedAt || '') + '"></label>');
+  prepareForm($('#patient-form'));
 }
 function appointmentDialog(id = '', patientId = '') {
   if (!data().patients.some(p => !p.archived) && !id) { patientDialog('', 'appointment'); return; }
@@ -261,9 +279,16 @@ function appointmentDialog(id = '', patientId = '') {
   const patients = data().patients.filter(p => !p.archived || p.id === a.patientId).sort((a,b)=>a.name.localeCompare(b.name));
   dialog(id ? 'Editar cita' : 'Programar cita', '<form id="appointment-form" data-id="' + id + '">' + formSection('Paciente', patientLocked ? 'El paciente no puede cambiar porque esta cita ya tiene notas o pagos.' : '') + (patientLocked ? '<input id="appointment-locked-patient" type="hidden" name="patientId" value="' + a.patientId + '">' : '') + '<label>Paciente<select name="patientId" required' + (patientLocked ? ' disabled' : '') + '><option value="">Busca un paciente en la lista</option>' + patients.map(p => '<option value="' + p.id + '"' + (p.id === a.patientId ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></label>' + (!id ? btn('Agregar paciente a la lista', 'patient-for-appointment', '', 'link small') : '') + formSection('Horario de la consulta', 'Jornada de ' + data().settings.start + ' a ' + data().settings.end + '. Azora comprueba los cruces de horario al guardar.') + '<div class="form-row"><label>Fecha<input name="date" type="date" value="' + a.date + '" required></label><label>Hora de inicio<input name="time" type="time" value="' + a.time + '" required></label></div><label>Duración <span class="field-hint">En minutos</span><input name="duration" type="number" min="5" max="480" step="5" value="' + a.duration + '" required inputmode="numeric"></label>' + formSection('Servicio y costo') + '<label>Servicio o motivo<input name="service" maxlength="160" value="' + esc(a.service) + '" placeholder="Por ejemplo, consulta de seguimiento" required></label><label>Costo de la consulta <span class="field-hint">Pesos mexicanos · MXN</span><input name="price" type="number" min="0" max="1000000" step=".01" value="' + a.priceCents/100 + '" required inputmode="decimal"></label>' + (id ? '<label>Estado de atención<select name="status">' + Object.entries(STATUSES).map(([value,label])=>'<option value="' + value + '"' + (value===a.status?' selected':'') + '>' + label + '</option>').join('') + '</select></label>' : '') + formEnd(id ? 'Guardar cambios de la cita' : 'Crear cita'));
 }
-function noteDialog(patientId, appointmentId = '') {
+function noteDialog(patientId, appointmentId = '', amendsId = '') {
   const p = patient(patientId); const a = appointment(appointmentId);
   dialog('Nota de consulta', '<div class="form-patient-context"><div class="avatar">' + esc(initials(p.name)) + '</div><div><strong>' + esc(p.name) + '</strong><small>' + (a ? shortDate(a.date) + ' · ' + a.time + ' · ' + esc(a.service) : 'Nota general del expediente') + '</small></div></div><form id="note-form" data-patient="' + patientId + '" data-appointment="' + appointmentId + '">' + formSection('Evolución', 'Describe lo observado en la consulta. La nota quedará fechada en el expediente.') + '<label>Hallazgos y evolución<textarea name="content" rows="8" maxlength="10000" required placeholder="Escribe la evolución de esta consulta"></textarea></label><label>Plan de seguimiento <span class="optional">Opcional</span><textarea name="plan" rows="4" maxlength="5000" placeholder="Indicaciones o puntos a revisar en la próxima consulta"></textarea></label>' + formEnd('Añadir nota al expediente'));
+  if (amendsId) {
+    const original = data().notes.find(n => n.id === amendsId && n.patientId === patientId && !n.amendsId);
+    if (!original) throw new Error('La nota original no está disponible para una enmienda.');
+    const form = $('#note-form'); form.dataset.amendsId = amendsId;
+    form.insertAdjacentHTML('afterbegin', '<div class="verification-result"><strong>La nota original se conservará · ' + datetime(original.createdAt) + '</strong><p>' + esc(original.content) + '</p></div><label>Motivo de la enmienda<textarea name="reason" maxlength="1000" rows="2" required></textarea></label>');
+    $('#dialog-title').textContent = 'Enmienda al expediente'; form.querySelector('[type=submit]').textContent = 'Guardar enmienda y conservar original'; prepareForm(form); form.querySelector('[name=reason]').focus();
+  }
 }
 function paymentDialog(id) {
   const a=appointment(id), balance=balanceFor(data(),a);
@@ -299,8 +324,14 @@ async function closeEditor() {
   return true;
 }
 function prepareForm(form) {
-  form.noValidate=true;
-  form.querySelectorAll('input,select,textarea').forEach(field=>{if(field.name&&!field.id)field.id=form.id+'-'+field.name;});
+  form.noValidate=['patient-form','appointment-form','note-form','payment-form','void-form','settings-form'].includes(form.id);
+  form.querySelectorAll('input,select,textarea').forEach(field=>{
+    if (!field.name || field.id) return;
+    const base = (form.id || 'workspace-form') + '-' + field.name;
+    let id = base, count = 1;
+    while (document.getElementById(id)) id = base + '-' + count++;
+    field.id = id;
+  });
   if(!form.querySelector('.form-error')){const error=document.createElement('div');error.className='form-error';error.hidden=true;error.tabIndex=-1;error.setAttribute('role','alert');form.prepend(error);}
   else form.prepend(form.querySelector('.form-error'));
   form.dataset.initial = JSON.stringify([...new FormData(form)]);
@@ -336,9 +367,15 @@ function download(name, content, type = 'application/json') {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-async function exportBackup() {
+async function exportBackup(chooseLocation = false) {
+  if (!(await requestIdentity('Confirma tu acceso para descargar una copia cifrada de todos los registros.'))) return;
   const file = await encryptedBackup({ format: 'ronda-backup', exportedAt: new Date().toISOString(), data: data() });
-  download('azora-respaldo-' + localDate() + '.json', JSON.stringify(file, null, 2));
+  const filename = 'azora-respaldo-' + localDate() + '.json', content = JSON.stringify(file, null, 2);
+  if (chooseLocation && typeof window.showSaveFilePicker === 'function') {
+    const handle = await window.showSaveFilePicker({ suggestedName: filename, types: [{ description: 'Respaldo cifrado de Azora', accept: { 'application/json': ['.json'] } }] });
+    const writable = await handle.createWritable(); await writable.write(content); await writable.close();
+  } else download(filename, content);
+  await commit(d => { d.backupChecks = { ...(d.backupChecks || {}), exportedAt: new Date().toISOString() }; }, 'Respaldo cifrado exportado.');
 }
 async function restore(next, expectedGeneration = state.generation) {
   validateData(next);
@@ -376,6 +413,15 @@ document.addEventListener('click', async event => {
     if (action === 'patients') { recordPatient = ''; navigate('personas'); return; }
     if (action === 'new-note') return noteDialog(appointment(id).patientId, id);
     if (action === 'patient-note') return noteDialog(id);
+    if (action === 'amend-note') { const original = data().notes.find(n => n.id === id); return noteDialog(original.patientId, original.appointmentId, original.id); }
+    if (action === 'export-patient') {
+      if (!(await mayLeave()) || !(await requestIdentity('Confirma tu acceso para preparar una copia legible del expediente seleccionado.'))) return;
+      const p = patient(id); if (!p) throw new Error('La ficha ya no está disponible.');
+      if (!(await askConfirmation('Preparar copia de ' + esc(p.name), 'El archivo contendrá información personal y notas de atención sin cifrar. Revisa la identidad del destinatario y entrégalo por un medio privado.', 'Descargar copia del expediente'))) return;
+      const notes = data().notes.filter(n => n.patientId === id).map(n => [datetime(n.createdAt) + (n.amendsId ? ' · Enmienda' : ''), n.author || 'Autor no registrado en la versión anterior', n.reason ? 'Motivo: ' + n.reason : '', n.content, n.plan].filter(Boolean).join('\n')).join('\n\n');
+      download('azora-expediente-' + id.slice(0, 8) + '.txt', [data().settings.practice, 'Copia del expediente · ' + new Date().toLocaleString('es-MX'), p.name, p.phone, p.email, 'Antecedentes: ' + p.background, 'Alertas: ' + p.allergies, '', notes].join('\n'), 'text/plain;charset=utf-8');
+      await commit(() => {}, 'Copia individual del expediente exportada.'); return;
+    }
     if (action === 'payment') return paymentDialog(id);
     if (action === 'receipt') return receiptDialog(id);
     if (action === 'arrive' || action === 'complete') return await commit(d => { d.appointments.find(a => a.id === id).status = action === 'arrive' ? 'arrived' : 'completed'; }, action === 'arrive' ? 'Llegada registrada.' : 'Consulta marcada como atendida.');
@@ -401,9 +447,10 @@ document.addEventListener('click', async event => {
       if (data().patients.length || data().appointments.length) throw new Error('Los ejemplos solo se cargan en un espacio vacío.');
       await commit(d => Object.assign(d, sampleData()), 'Datos ficticios cargados.'); return;
     }
-    if (action === 'export-backup') return exportBackup();
+    if (action === 'export-backup') { await exportBackup(); return; }
+    if (action === 'security-center') { await navigateSafely('proteccion'); return; }
     if (action === 'open-settings') { editor.close(); navigate('ajustes'); return; }
-    if (action === 'sync') { await sync(); toast(conflict ? 'Revisa los cambios pendientes en Configuración.' : syncError ? 'Datos locales guardados. El servidor todavía no está disponible.' : state.dirty ? 'Hay cambios pendientes de respaldo.' : 'Respaldo confirmado en el servidor local.'); return; }
+    if (action === 'sync') { await sync(); toast(conflict ? 'Revisa los cambios pendientes en Configuración.' : syncError ? 'Datos locales guardados. El servidor todavía no está disponible.' : state.dirty ? 'Hay cambios pendientes de respaldo.' : 'Respaldo confirmado en el servidor de tu consulta.'); return; }
     if (action === 'enable-notifications') {
       if (!('Notification' in window)) throw new Error('Este navegador no admite notificaciones.');
       const permission = await Notification.requestPermission(); render(); toast(permission === 'granted' ? 'Recordatorios activados mientras la app esté abierta.' : 'Los avisos siguen desactivados.'); return;
@@ -412,7 +459,7 @@ document.addEventListener('click', async event => {
       if (!(await mayLeave())) return;
       const remote = await request('/api/state'); if (!remote.data) throw new Error('No hay información en el servidor.');
       validateData(remote.data);
-      if (!(await askConfirmation('Cargar la copia de esta computadora', 'Se usará la versión respaldada en el servidor local. La versión actual del navegador quedará como copia de recuperación.', 'Cargar copia del servidor'))) return;
+      if (!(await askConfirmation('Cargar la copia del servidor', 'Se usará la versión respaldada en el servidor de tu consulta. La versión actual del navegador quedará como copia de recuperación.', 'Cargar copia del servidor'))) return;
       await withWorkspaceLock(async () => {
         const latest = await readWorkspace() || state;
         if (latest.generation !== actionGeneration) throw new Error('Los datos cambiaron mientras confirmabas. Revisa la versión actual antes de reemplazarla.');
@@ -427,6 +474,7 @@ document.addEventListener('click', async event => {
       if (await askConfirmation('Recuperar la copia anterior', 'Se restaurarán los pacientes, citas, notas y pagos de la copia anterior. Antes se conservará una copia del estado actual.', 'Recuperar copia')) await restore(recovery.data, actionGeneration); return;
     }
     if (action === 'export-payments') {
+      if (!(await requestIdentity('Confirma tu acceso para exportar nombres y movimientos de pago sin cifrar.'))) return;
       if (!(await askConfirmation('Exportar movimientos sin cifrar', 'El CSV contendrá nombres, servicios e importes legibles. Guárdalo en un lugar privado; el archivo queda fuera de la protección de Azora.', 'Descargar CSV'))) return;
       // csvCell también neutraliza fórmulas precedidas por espacios o tabuladores.
       const rows = [['Folio', 'Fecha', 'Paciente', 'Servicio', 'Importe MXN', 'Método', 'Estado', 'Referencia']];
@@ -450,7 +498,7 @@ document.addEventListener('submit', async event => {
     if (form.id === 'patient-form') {
       const id = form.dataset.id || uid(); const after = form.dataset.after;
       await commit(d => {
-        const entry = { id, name: values.name, phone: values.phone, email: values.email, birthDate: values.birthDate, background: values.background, allergies: values.allergies, archived: d.patients.find(p => p.id === id)?.archived || false };
+        const entry = { ...d.patients.find(p => p.id === id), id, name: values.name, phone: values.phone, email: values.email, birthDate: values.birthDate, background: values.background, allergies: values.allergies, privacyAcknowledgedAt: values.privacyAcknowledgedAt || '', archived: d.patients.find(p => p.id === id)?.archived || false };
         const index = d.patients.findIndex(p => p.id === id); if (index >= 0) d.patients[index] = entry; else d.patients.push(entry);
       }, 'Ficha del paciente guardada.', expected);
       if (after === 'appointment') appointmentDialog('', id); else editor.close();
@@ -464,7 +512,7 @@ document.addEventListener('submit', async event => {
         const index = d.appointments.findIndex(a => a.id === id); if (index >= 0) d.appointments[index] = a; else d.appointments.push(a);
       }, 'Consulta guardada.', expected); selectedDate = values.date; selectedAppointment = id; editor.close(); render();
     } else if (form.id === 'note-form') {
-      await commit(d => d.notes.push({ id: uid(), patientId: form.dataset.patient, appointmentId: form.dataset.appointment, content: values.content, plan: values.plan, createdAt: new Date().toISOString() }), 'Nota de seguimiento guardada.', expected); editor.close();
+      await commit(d => d.notes.push({ id: uid(), patientId: form.dataset.patient, appointmentId: form.dataset.appointment, content: values.content, plan: values.plan, author: accountInfo()?.name || 'Cuenta propietaria', ...(form.dataset.amendsId ? { amendsId: form.dataset.amendsId, reason: values.reason } : {}), createdAt: new Date().toISOString() }), form.dataset.amendsId ? 'Enmienda guardada conservando la nota original.' : 'Nota de seguimiento guardada.', expected); editor.close();
     } else if (form.id === 'payment-form') {
       const id = form.dataset.id, amountCents = cents(values.amount);
       if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > balanceFor(data(), appointment(id))) throw new Error('El importe debe ser mayor que cero y no superar el saldo pendiente.');
@@ -473,7 +521,7 @@ document.addEventListener('submit', async event => {
     } else if (form.id === 'void-form') {
       await commit(d => { const p = d.payments.find(p => p.id === form.dataset.id); if (p.voidedAt) throw new Error('Este pago ya está anulado.'); p.voidedAt = new Date().toISOString(); p.voidReason = values.reason; }, 'Registro anulado. El saldo fue actualizado.', expected); editor.close();
     } else if (form.id === 'settings-form') {
-      await commit(d => { d.settings = { ...values, reminderMinutes: Number(values.reminderMinutes) }; }, 'Configuración guardada.', expected);
+      await commit(d => { d.settings = { ...d.settings, ...values, reminderMinutes: Number(values.reminderMinutes) }; }, 'Configuración guardada.', expected);
     }
   } catch (error) { const field = /cruce|horario|jornada/.test(error.message) ? form.elements.time : /abonos|costo|saldo|importe/.test(error.message) ? form.elements.amount || form.elements.price : null; showFormErrors(form,[{field,message:error.message}]); }
   finally { if (submit.isConnected) submit.disabled = false; }
@@ -498,6 +546,7 @@ document.addEventListener('change', async event => {
   if (el.id === 'import-backup' && el.files[0]) {
     try {
       if (!(await mayLeave())) return;
+      if (!(await requestIdentity('Confirma tu acceso antes de restaurar un archivo que reemplazará los registros actuales.'))) return;
       if (el.files[0].size > 8 * 1024 * 1024) throw new Error('El respaldo cifrado supera 8 MB.');
       const file = await openBackup(JSON.parse(await el.files[0].text()));
       if (file.format !== 'ronda-backup') throw new Error('Este archivo no es un respaldo de Azora.');
@@ -510,7 +559,7 @@ document.addEventListener('change', async event => {
 $('#sync-button').addEventListener('click', () => {
   if(conflict){void navigateSafely('ajustes');return;}
   const heading = !navigator.onLine?'Trabajo sin conexión':state.dirty?'Cambios guardados en el navegador':state.syncedAt?'Copia local confirmada':'Guardado local disponible';
-  dialog(heading,'<div class="storage-status-detail">'+svg('backup')+'<p>Azora cifra los registros antes de guardarlos en el navegador y en el servidor de esta computadora. No es un respaldo en la nube.</p><dl><div><dt>Estado</dt><dd>'+esc($('#sync-copy').textContent)+'</dd></div><div><dt>Última copia confirmada</dt><dd>'+(state.syncedAt?datetime(state.syncedAt):'Todavía no se ha creado')+'</dd></div></dl></div><div class="button-group">'+btn('Actualizar copia ahora','sync','','primary')+btn('Ver configuración','open-settings')+'</div>','ALMACENAMIENTO');
+  dialog(heading,'<div class="storage-status-detail">'+svg('backup')+'<p>Azora cifra los registros antes de guardarlos en el navegador y en el servidor de tu consulta. Mantén otra copia cifrada en una ubicación independiente.</p><dl><div><dt>Estado</dt><dd>'+esc($('#sync-copy').textContent)+'</dd></div><div><dt>Última copia confirmada</dt><dd>'+(state.syncedAt?datetime(state.syncedAt):'Todavía no se ha creado')+'</dd></div></dl></div><div class="button-group">'+btn('Actualizar copia ahora','sync','','primary')+btn('Ver configuración','open-settings')+'</div>','ALMACENAMIENTO');
 });
 window.addEventListener('hashchange', async () => {
   const target = location.hash.slice(1);

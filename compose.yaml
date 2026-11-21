@@ -1,0 +1,32 @@
+services:
+  azora:
+    build: .
+    restart: unless-stopped
+    env_file: .env.local
+    environment:
+      NODE_ENV: production
+      PORT: 4187
+      AZORA_DATA_DIR: /app/data
+      PUBLIC_ORIGIN: https://${AZORA_DOMAIN:?Define AZORA_DOMAIN en .env.local}
+    volumes:
+      - azora-data:/app/data
+    expose:
+      - "4187"
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      AZORA_DOMAIN: ${AZORA_DOMAIN:?Define AZORA_DOMAIN en .env.local}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - azora
+volumes:
+  azora-data:
+  caddy-data:
+  caddy-config:

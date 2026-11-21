@@ -1,82 +1,78 @@
-# Seguridad y publicación del código
+# Seguridad de Azora 1.4
 
-Revisión local · Azora 1.3 · 18 de noviembre de 2026.
+20 de noviembre de 2026. Esta entrega implementa protecciones y pruebas; no constituye una auditoría independiente, certificación ni garantía de seguridad absoluta.
 
-## Qué protege esta entrega
+## Acceso y registros
 
-- `.gitignore` excluye bases SQLite y sus archivos auxiliares, respaldos/exportaciones, variables de entorno privadas, claves, documentos, archivos comprimidos, capturas de trabajo, dependencias y temporales.
-- `.env.example` contiene únicamente una plantilla pública sin credenciales. No se carga automáticamente; el servidor lee variables del entorno.
-- `npm run security:check` revisa rutas privadas versionadas y patrones comunes de tokens de GitHub, AWS, Google, claves de API y claves privadas. Nunca imprime el valor de una credencial. Es un control básico, no una auditoría completa.
-- La verificación preparada para GitHub utiliza acciones oficiales fijadas a commits exactos, permisos de lectura y sin conservar credenciales de checkout ni caché de paquetes. Se verificó la existencia de esas referencias oficiales; la ejecución remota queda pendiente de publicar los cambios.
-- La API escucha solo en `127.0.0.1`, valida Host y el origen exacto, requiere sesión para los registros y limita los cuerpos cifrados a 8 MiB (acceso: 64 KiB). Los datos clínicos descifrados mantienen el límite de 5 MB. Los archivos se sirven mediante una lista permitida: no se exponen `.git`, `.env`, documentos, bases ni `auth-server.js`.
-- Una sola cuenta propietaria; verificador scrypt con sal aleatoria independiente (N=131072, r=8, p=1), sin contraseña almacenada en texto. A partir de cinco intentos fallidos se bloquea el acceso durante un minuto; el contador persiste en SQLite.
-- Sesiones aleatorias con token almacenado como hash, cookie HttpOnly/SameSite=Strict, protección CSRF en escrituras, vencimiento absoluto de 8 horas y del servidor tras 30 minutos sin solicitudes. La interfaz bloquea tras 10 minutos sin interacción o al regresar después de un minuto oculta.
-- AES-GCM de 256 bits, IV aleatorio de 96 bits por escritura y contexto autenticado distinto para servidor, navegador y respaldo. La clave no extraíble se deriva con PBKDF2-SHA256 y 600000 iteraciones, y se retira del acceso de la aplicación al bloquear. No se guarda en IndexedDB, localStorage ni SQLite.
-- La exportación CSV neutraliza fórmulas iniciadas directamente o precedidas por espacios/tabuladores.
-- Las citas con notas o pagos no pueden reasignarse a otro paciente desde la aplicación. Los pagos anulados se conservan.
+- Una cuenta propietaria por instancia. Frases de 15 a 128 caracteres, verificador scrypt con sal independiente, N=131072, r=8, p=1. Se rechazan algunas frases comunes; no se consulta una base completa de contraseñas comprometidas.
+- Límite persistente tras cinco fallos y límites de solicitudes en la API.
+- Sesiones aleatorias guardadas como hash; cookie HttpOnly, SameSite=Strict, vencimiento absoluto de 8 horas y por inactividad del servidor de 30 minutos. Revocación individual y de otras sesiones.
+- Confirmación reciente de identidad para operaciones sensibles. TOTP opcional, QR generado localmente, secreto cifrado en servidor y rechazo de códigos repetidos.
+- Bloqueo de interfaz tras 10 minutos sin interacción o al volver después de un minuto oculta. Retira la clave y limpia el contenido clínico visible; las pestañas del mismo origen reciben el bloqueo.
+- AES-GCM de 256 bits, IV aleatorio de 96 bits y contexto autenticado por cuenta y finalidad, para datos clínicos en navegador, servidor, historial y respaldos nuevos.
+- Clave de datos aleatoria nueva, no extraíble durante el uso, envuelta por una clave derivada de la contraseña con PBKDF2-SHA256, 600000 iteraciones. La clave de recuperación independiente permite abrir esa misma clave de datos.
+- Compatibilidad con el cifrado anterior; la actualización de acceso conserva la clave de datos para mantener registros e historial.
+- La recuperación usa una clave privada de 256 bits, un ticket de cinco minutos y un solo uso, cambia el acceso, renueva la recuperación y revoca sesiones. También desactiva el TOTP anterior para recuperar un autenticador perdido. No existe recuperación por correo.
 
-## Resultado de la revisión de este clon
+**Cambiar contraseña o recuperación no rota toda la clave de datos ni inutiliza copias antiguas descargadas.** Una persona que ya posea un archivo y su acceso anterior puede conservar capacidad de lectura. La revocación del servidor no borra dispositivos ni su acceso offline. El TOTP no impide el desbloqueo offline de una copia ya autorizada con su contraseña.
 
-No se detectaron patrones de credenciales en los archivos de texto actuales ni en los blobs de texto del único commit disponible durante la revisión. La base `data/` no estaba versionada.
+## API, integraciones y publicación
 
-Se retiraron del índice de Git, **sin borrar las copias locales**, estos siete archivos de trabajo que sí estaban versionados:
+El modo local solo escucha en 127.0.0.1. Para Internet se exige PUBLIC_ORIGIN HTTPS y AZORA_SETUP_TOKEN de al menos 32 caracteres. Se preparan cookies Secure con prefijo __Host-, HSTS y redirección al origen HTTPS; el proxy TLS debe ser el único acceso público al proceso Node.
 
-- Configuracion_entorno_desarrollo_Ronda_PWA.docx
-- Tabla_comparativa_tipos_de_aplicaciones.docx
-- antes-identidad-azora.zip
-- prototipo-original.zip
-- azora-jornada.jpg
-- azora-navegacion-horizontal.jpg
-- ronda-funcional.jpg
+Se comprueban Host y origen, CSRF para escrituras privadas, tipo y tamaño del cuerpo, sesión vigente después de recibir escrituras largas y revisión de la copia. Las rutas estáticas se sirven con una lista explícita: .env, base, Git, backend y artefactos no se publican. CSP, protección de marcos y tipo de contenido reducen riesgos del navegador. Turnstile se permite únicamente para reservas cuando está configurado.
 
-Esa retirada correspondió a la entrega 1.2; los archivos no forman parte del código actual. Su contenido puede seguir en commits anteriores. No se inspeccionó el interior de binarios/ZIP con el detector de patrones ni referencias remotas ausentes en este clon. Tampoco se cambiaron la visibilidad ni las opciones de seguridad de GitHub.
+Los contactos de reservas, secretos TOTP y suscripciones Push se cifran con AZORA_INTEGRATION_KEY del servidor, distinta de la clave clínica. El servidor sí necesita leer esos datos para operar sus servicios. Las fechas, horarios y duración de citas se publican al servidor como disponibilidad mínima, sin texto clínico.
 
-## Subir esta versión desde tu computadora original
+Las reservas usan transacción para evitar doble horario, importes decididos por el servidor, versión de precios, token de gestión aleatorio guardado como hash e idempotencia. En Internet requieren Turnstile con verificación de hostname y acción. Un cambio offline todavía puede requerir resolver un conflicto con reservas posteriores.
 
-Primero revisa los cambios, especialmente que no aparezcan datos de pacientes ni respaldos:
+Stripe procesa tarjetas fuera de Azora. El webhook valida firma, modo de prueba/real, importe, moneda e identificador; los eventos repetidos no duplican el pago. Los anticipos de prueba se identifican y no se suman como dinero recibido en la agenda. No se implementan reembolsos automáticos ni conciliación bancaria completa.
 
-```powershell
+El correo envía datos de reserva y su enlace privado mediante Resend si se configura. No envía notas clínicas. Push utiliza mensajes genéricos, limita destinos de suscripciones y elimina dispositivos que el proveedor declara expirados. La entrega depende del servidor, proveedor, navegador y sistema operativo.
+
+## Copias y recuperación operativa
+
+- Comprobar respaldo abre y valida el archivo sin restaurar. Restaurar requiere confirmación y conserva una copia anterior cifrada.
+- AZORA_BACKUP_DIR permite copias cifradas por revisión cada 30 minutos y ejecución manual. No hay borrado automático de copias antiguas.
+- Configura un medio independiente, monitoriza fallos y prueba periódicamente la restauración.
+- Respalda .env.local **por separado y de forma privada**: su clave de integración es necesaria para reservas, MFA y Push. Un respaldo clínico JSON no la incluye.
+- La recuperación del acceso de una cuenta no sustituye la recuperación del disco, base o configuración del servidor.
+- El navegador puede eliminar almacenamiento; solicitar persistencia reduce ciertos borrados, no reemplaza un respaldo externo.
+
+El cifrado no protege frente a software malicioso, código modificado o una sesión abierta en un equipo comprometido. La compactación de SQLite tras migrar no garantiza borrado forense de copias antiguas o sectores del disco.
+
+## Privacidad y trazabilidad
+
+Se conservan originales de notas y enmiendas, autor y motivo; solicitudes de privacidad y fecha de entrega del aviso. El historial de acciones de la consulta está cifrado; los eventos de seguridad del servidor conservan hasta 2000 entradas sin texto clínico.
+
+La bitácora no es externa ni inmutable. No hay firma clínica electrónica, control de acceso por puesto ni política automática de borrado. El profesional debe definir el aviso, conservación, atención de solicitudes y base legal aplicable. La aplicación no declara cumplimiento normativo.
+
+## Qué queda fuera del cifrado clínico
+
+Nombre y correo de cuenta, parámetros criptográficos, revisiones, fechas, disponibilidad mínima, configuración pública de servicios, identificadores de pagos y eventos técnicos. El servidor de integraciones puede descifrar sus contactos operativos.
+
+CSV, comprobantes TXT, exportaciones por paciente, capturas, portapapeles, ZIP y respaldos antiguos sin cifrar siguen siendo legibles. No se transforman automáticamente por actualizar la app.
+
+## Repositorio e imagen
+
+.gitignore y .dockerignore excluyen .env, datos, respaldos, claves privadas, exportaciones y artefactos. .env.example solo contiene campos vacíos. No añadas claves al código, comandos, capturas o documentación.
+
+~~~powershell
 npm.cmd run check
+npm.cmd run audit:dependencies
+node scripts/security-check.mjs --history
 git status --short
 git diff --stat
-git diff --cached --stat
-```
+~~~
 
-Si todo corresponde a la entrega y quieres publicarlo en tu repositorio:
+El detector busca patrones concretos y nombres de archivos; no garantiza ausencia de secretos. La auditoría npm detecta avisos conocidos de dependencias, no errores de lógica. CI y Dependabot están preparados; su ejecución remota depende de GitHub.
 
-```powershell
-git add -A
-git diff --cached --stat
-git commit -m "Azora 1.3: acceso local y registros cifrados"
-git push
-```
+Siete Word/ZIP/capturas de versiones iniciales permanecen en el historial local aunque se retiraron del seguimiento actual. No se inspeccionó su interior binario ni se reescribió el historial. Si alguna credencial se publicó, revócala primero; ignorar o borrar un archivo actual no invalida lo publicado. Consulta [GitHub: retirar datos sensibles](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
 
-No se ejecutaron commit ni push durante esta entrega. Hazlos antes de clonar en la universidad para recibir los cambios nuevos. La carpeta `.github/workflows/` prepara verificaciones para push y pull request; su ejecución remota depende de que GitHub Actions esté habilitado y no se verificó aquí.
+## Límites antes de operación pública real
 
-## Si ya subiste un secreto o un expediente real
+Faltan auditoría independiente, pruebas con proveedores reales y recuperación completa de infraestructura. No hay multiusuario, roles, varias consultas en una base, recuperación por correo, revocación offline, rotación completa de clave clínica, servicio distribuido ni protección de infraestructura contra DDoS. Los límites de solicitudes detrás del proxy se comparten por IP del proxy; deben complementarse en el perímetro.
 
-Agregar una regla a `.gitignore` no borra lo publicado ni las versiones anteriores. Si se publicó una contraseña, token o clave, revócalo/rotalo primero en el proveedor. Eliminarlo en el siguiente commit no invalida la credencial.
+La configuración de contenedores no se construyó aquí porque Docker no está disponible. El flujo HTTPS se probó como configuración de aplicación en loopback, simulando el proxy; no se ha validado un certificado ni un dominio público real. Ver [DESPLIEGUE.md](DESPLIEGUE.md).
 
-La limpieza del historial puede requerir reescritura y coordinación con otros clones, forks o cachés. No se hizo automáticamente porque cambia la historia del repositorio y puede afectar a otras personas. Si los documentos, ZIP o capturas anteriores incluyen datos reales privados, hay que evaluar esa limpieza y el manejo de la exposición antes de seguir compartiendo el repositorio.
-
-Referencias: [archivos ignorados de GitHub](https://docs.github.com/en/get-started/git-basics/ignoring-files), [retirar datos sensibles y rotar secretos](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
-
-## No confundir seguridad del repositorio con seguridad clínica
-
-El acceso y el cifrado se aplican después de crear la cuenta propietaria y completar la migración inicial. Hasta entonces, la API de registros ya exige sesión, pero las copias antiguas del disco pueden seguir sin cifrar. La migración conserva los registros y protege también el historial; el servidor compacta SQLite y trunca su WAL. Esto no garantiza borrado forense de copias del sistema operativo, respaldos antiguos o sectores del disco.
-
-El nombre y correo de cuenta, los parámetros de derivación, las revisiones y fechas de almacenamiento permanecen legibles. Los respaldos nuevos contienen registros cifrados, pero sus metadatos de cuenta son legibles. CSV, comprobantes, capturas, ZIP y respaldos exportados antes de esta versión no se cifran automáticamente. Protégelos por separado.
-
-La cookie no lleva Secure porque el servidor actual usa HTTP exclusivamente en loopback. No expongas esta configuración a Internet, no abras puertos del router y no la cambies a `0.0.0.0`. Para un servidor remoto falta diseñar HTTPS, cookies Secure, recuperación de acceso, gestión de usuarios y revisión de seguridad. Un atacante que controle la computadora o modifique el código podría capturar datos mientras el espacio está abierto; el cifrado no sustituye la protección del dispositivo.
-
-No hay recuperación por correo, cambio de contraseña, MFA ni verificación de correo en esta versión. Perder la contraseña impide descifrar tanto los datos como los respaldos. Usa datos ficticios en la universidad. Antes de expedientes reales hacen falta revisión independiente, copias seguras externas y evaluación de las obligaciones de protección de datos aplicables. No se afirma cumplimiento normativo ni auditoría completa.
-
-Los criterios criptográficos y de sesión se contrastaron con [OWASP: almacenamiento de contraseñas](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), [OWASP: autenticación](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html), [OWASP: sesiones](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) y [MDN: AES-GCM en Web Crypto](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/encrypt). Son referencias de diseño, no una certificación de la aplicación.
-
-## Comprobación adicional del historial local
-
-```powershell
-node scripts/security-check.mjs --history
-```
-
-Los archivos de trabajo antiguos generan avisos: se informa de su presencia, no se eliminan. Esta revisión no sustituye el escaneo de secretos de GitHub ni garantiza ausencia de todo tipo de información sensible. Si tu repositorio tiene disponibles secret scanning y push protection, puedes habilitarlos desde sus opciones de seguridad.
+Referencias de diseño: [OWASP autenticación](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html), [sesiones](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html), [gestión de claves](https://cheatsheetseries.owasp.org/cheatsheets/Key_Management_Cheat_Sheet.html), [MDN Web Crypto](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto) y [almacenamiento persistente](https://developer.mozilla.org/en-US/docs/Web/API/StorageManager/persist).

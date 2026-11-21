@@ -1,5 +1,64 @@
 # Verificación de Azora
 
+## Entrega 1.4 · 20 de noviembre de 2026
+
+Resultado actual: **28 pruebas aprobadas, 0 fallidas** en npm run check; detector de archivos y credenciales sin alertas. npm audit --omit=dev reportó **0 vulnerabilidades conocidas**. Sintaxis verificada en los 29 archivos JavaScript del proyecto, scripts y pruebas. Estos resultados no equivalen a una auditoría independiente.
+
+### Cobertura automatizada añadida
+
+- Migración del acceso v1 al esquema de clave envuelta sin perder la lectura de registros anteriores.
+- Cambio de contraseña y clave de recuperación, revocación de sesiones, confirmación reciente y tickets de recuperación con caducidad y un solo uso.
+- TOTP con QR local, secreto cifrado, código requerido y rechazo de repetición.
+- Archivo programado cifrado y recuperable; no duplica revisiones sin cambios.
+- Parámetros de despliegue HTTPS probados en un servidor temporal de loopback: redirección, clave de instalación, cookie __Host-/Secure/HttpOnly/SameSite, rechazo de otro origen y archivos privados.
+- Reserva concurrente, precio/configuración vigentes, idempotencia, contacto cifrado y enlace de gestión.
+- Cancelación, publicación de disponibilidad sin pisar otra reserva y liberación del horario tras cancelar.
+- Stripe simulado con firma generada por el SDK oficial, importe, moneda, modo de prueba e idempotencia. El estado conserva la distinción de pago de prueba.
+- Web Push simulado: destinos permitidos, suscripción cifrada y un solo envío de un recordatorio sin nombres clínicos.
+- Zona horaria explícita y rechazo de una hora inexistente por cambio de horario.
+- Enmiendas y solicitudes con referencias válidas; rechazo de propiedades peligrosas en importaciones.
+
+Se conservan las regresiones de citas, saldos, CSV, generaciones del navegador, cifrado, base de datos, origen y sesión revocada durante una subida lenta.
+
+### Navegador con datos ficticios
+
+La revisión nueva utilizó únicamente http://127.0.0.1:49171/ y su base QA aislada:
+
+1. Acceso al espacio cifrado conservando cuatro pacientes, cuatro citas y la nota de ejemplo.
+2. Solicitud de privacidad creada y resuelta con respuesta registrada.
+3. Enmienda de una nota conservando original, autor y motivo.
+4. Descarga de respaldo cifrado y creación de una copia en la carpeta QA configurada.
+5. Reserva pública de Valoración inicial de movilidad, 60 minutos, $825.50, sin anticipo, el 24 de noviembre a las 10:00.
+6. Incorporación explícita de la reserva a una ficha nueva; agenda y saldo correctos, sin inventar un pago recibido.
+7. Con autorización del usuario, selección del archivo ficticio descargado para Comprobar respaldo. Se abrió y validó sin restaurar: permanecieron los cinco pacientes actuales y las dos notas de Laura.
+8. Revisión móvil de protección y reserva pública a 320 y 390 píxeles, sin desbordamiento horizontal del documento. Se restableció la anulación temporal de tamaño.
+9. Servidor QA detenido: recarga desde el Service Worker, desbloqueo v2 con contraseña y lectura de los cinco pacientes. La cabecera indicó Copia local desbloqueada.
+10. Capturas de escritorio y móvil guardadas en artifacts/azora-1.4, con galería y ZIP. Los registros clínicos mostrados son ficticios; la captura del acceso principal tiene los campos de credenciales vacíos.
+
+Sin errores de consola durante la revisión online final. Los fallos de red de la desconexión intencional son esperados. El servidor QA se detuvo y sus pestañas se cerraron. La instalación principal quedó abierta en http://127.0.0.1:4187/ con Azora 1.4 y su acceso existente, sin cambiar la contraseña del usuario ni activar su MFA.
+
+### Límites de la comprobación
+
+- Los flujos de cambio y recuperación de credenciales y TOTP se comprobaron programáticamente con cuentas ficticias; no se modificaron credenciales humanas mediante el navegador.
+- Stripe, Turnstile, Resend y Web Push se probaron con respuestas simuladas donde corresponde. No hubo cargos, correo ni Push reales ni se concedió permiso de notificaciones.
+- No se ha contratado hosting, configurado DNS, emitido un certificado ni desplegado una instancia pública.
+- No hay Docker disponible: Dockerfile y Compose están preparados, no construidos ni ejecutados aquí.
+- Las funciones de proveedor requieren sus cuentas y una validación completa en su entorno de pruebas antes de uso real.
+- No se completó instalación PWA en el sistema operativo ni publicación en tiendas. No se declara certificación de seguridad o cumplimiento legal.
+- Las claves privadas, datos QA y capturas están ignorados por Git. La revisión inicial se entregó sin commit ni push; la publicación posterior se identifica en el historial del repositorio.
+
+Las secciones que siguen son el historial de pruebas de versiones anteriores; sus límites describen esas versiones, no sustituyen el estado 1.4 anterior.
+
+## Correcciones de seguridad 1.3.1 · 20 de noviembre de 2026
+
+`npm.cmd run check`: 20 pruebas aprobadas y 0 alertas del detector de archivos/credenciales.
+
+- Se reprodujo el agotamiento de pila al descifrar un respaldo válido cercano a 5 MiB. La validación base64 corregida permite abrirlo y mantiene el rechazo de caracteres, relleno y tamaños inválidos.
+- Se reprodujo un guardado que terminaba después de revocar la sesión: el cuerpo se enviaba parcialmente, se comprobaba en la base temporal que la API ya había recibido la petición, se cerraba sesión y después se enviaba el resto. Ahora tanto las escrituras normales como las de migración devuelven 401 y conservan su revisión. El inicio de sesión posterior sigue funcionando.
+- Las pruebas usan una base temporal con datos ficticios. No cambian las credenciales ni los expedientes del espacio principal.
+- Actualizada la caché PWA a v15 para entregar la corrección del cliente al volver a conectar. No se cambió el formato de cifrado ni las claves existentes.
+- El escaneo del historial local revisó 67 blobs: 0 patrones de credenciales y 7 documentos/ZIP/capturas antiguos. No inspecciona su contenido binario. El diagnóstico y los pendientes están en [REVISION_SEGURIDAD.md](REVISION_SEGURIDAD.md).
+
 ## Acceso local y cifrado 1.3 · 18 de noviembre de 2026
 
 `npm run check`: 18 pruebas aprobadas, 0 fallidas; detector de archivos y patrones de credenciales con 0 alertas. Pruebas API en un puerto temporal y base separada, sin alterar el espacio principal.

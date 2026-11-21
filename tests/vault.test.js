@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { createVault, unlockVault, seal, unseal, validateVault } from '../vault.js';
+import { createVault, unlockVault, seal, unseal, validateVault, fromBase64 } from '../vault.js';
 import { createAuthentication, passwordValid } from '../auth-server.js';
 
 test('cifrado: contraseña correcta, nonces distintos, integridad y separación de contexto', async () => {
@@ -25,6 +25,24 @@ test('cifrado: contraseña correcta, nonces distintos, integridad y separación 
 test('las contraseñas largas admiten espacios, pero no frases débiles o fuera de límite', () => {
   assert.equal(passwordValid('Tres palabras con espacios'), true);
   for (const password of ['', '123', 'a'.repeat(30), '123456789012345', 'a'.repeat(129)]) assert.equal(passwordValid(password), false);
+});
+
+test('un respaldo cercano al límite de 5 MiB se descifra sin desbordar la pila', async () => {
+  const { config, key } = await createVault('Frase ficticia para probar archivos grandes');
+  const value = { content: 'a'.repeat(5 * 1024 * 1024 - 4096) };
+  const encrypted = await seal(value, key, config.id, 'backup');
+  assert.ok(encrypted.ciphertext.length < 8 * 1024 * 1024);
+  assert.deepEqual(await unseal(encrypted, key, config.id, 'backup'), value);
+});
+
+test('la lectura base64 rechaza caracteres, relleno y tamaños inválidos', () => {
+  assert.deepEqual([...fromBase64('AA==')], [0]);
+  assert.deepEqual([...fromBase64('AAA=')], [0, 0]);
+  assert.deepEqual([...fromBase64('AAAA')], [0, 0, 0]);
+  for (const invalid of [null, 'A', 'AAA', 'A===', '=AAA', 'AA=A', 'AAAA=', 'AA\n=', 'AA-=', 'AA_=', '!!!!']) {
+    assert.throws(() => fromBase64(invalid), /no es válido/);
+  }
+  assert.throws(() => fromBase64('AAAA', 3), /no es válido/);
 });
 
 test('los intentos incorrectos quedan limitados también tras reiniciar el servicio de autenticación', async () => {

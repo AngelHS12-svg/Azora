@@ -9,9 +9,10 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="ronda.css?v=14">
-  <link rel="stylesheet" href="auth.css?v=14">
-  <script type="module" src="app.js?v=14"></script>
+  <link rel="stylesheet" href="ronda.css?v=17">
+  <link rel="stylesheet" href="auth.css?v=17">
+  <link rel="stylesheet" href="security.css?v=17">
+  <script type="module" src="app.js?v=17"></script>
 </head>
 <body class="is-locked">
   <section id="auth-screen" aria-label="Acceso a Azora"><p class="access-loading">Comprobando el acceso al espacio…</p></section>
@@ -40,6 +41,7 @@
   <dialog id="editor" aria-modal="true" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
   <dialog id="confirmation" class="confirmation" role="alertdialog" aria-modal="true" aria-labelledby="confirmation-title" aria-describedby="confirmation-copy"></dialog>
   <dialog id="backup-password-dialog" aria-label="Descifrar respaldo" aria-modal="true"></dialog>
+  <dialog id="identity-dialog" aria-label="Confirmar identidad" aria-modal="true"></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <noscript>Activa JavaScript para utilizar la agenda y guardar tus datos.</noscript>
 </body>

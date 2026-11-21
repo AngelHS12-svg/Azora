@@ -1,5 +1,6 @@
 .is-locked>.system-bar,.is-locked>main,.is-locked>.thumb-nav,.is-locked>.skip-link,.is-locked>#toast{display:none!important}
 body{min-width:0}
+.access-form-region>.access-retry{display:block;width:100%;min-height:44px;text-align:left;white-space:normal}
 #access-form,#access-form label,.access-password-field{min-width:0}
 body:not(.is-locked)>#auth-screen{display:none}
 .access-loading{max-width:600px;margin:20vh auto;padding:32px;font-size:16px;line-height:1.8}
