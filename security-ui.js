@@ -77,7 +77,7 @@ export function bindSecurityCenter({ exportBackup, commit, refresh }) {
     } catch (error) { if (error.name !== 'AbortError') show(button, error.message, true); }
     finally { if (button.isConnected) button.disabled = false; }
   });
-  root.querySelector('#verify-backup-file').addEventListener('change', async event => {
+  root.querySelector('#verify-backup-file')?.addEventListener('change', async event => {
     const input = event.currentTarget, file = input.files[0]; if (!file) return;
     try {
       if (file.size > 8 * 1024 * 1024) throw new Error('El archivo supera el límite de 8 MiB.');
@@ -91,9 +91,9 @@ export function bindSecurityCenter({ exportBackup, commit, refresh }) {
     } catch (error) { if (input.isConnected) show(input, error.message, true); }
     finally { input.value = ''; }
   });
-  void loadSessions(root); void loadStorage(root);
-  void securityRequest('/api/backups/status').then(status => { if (root.isConnected && isUnlocked()) showBackupStatus(root, status); }).catch(error => { if (root.isConnected) root.querySelector('#external-backup-status').textContent = error.message; });
-  void securityRequest('/api/auth/events').then(result => { if (root.isConnected && isUnlocked()) root.querySelector('#security-events').innerHTML = result.events.map(row => '<article><time>' + date(row.created_at) + '</time><span>' + esc(labels[row.event] || row.event) + '</span></article>').join(''); }).catch(error => { if (root.isConnected) root.querySelector('#security-events').textContent = error.message; });
+  void loadSessions(root); if (root.querySelector('#storage-information')) void loadStorage(root);
+  if (root.querySelector('#external-backup-status')) void securityRequest('/api/backups/status').then(status => { if (root.isConnected && isUnlocked()) showBackupStatus(root, status); }).catch(error => { if (root.isConnected) root.querySelector('#external-backup-status').textContent = error.message; });
+  if (root.querySelector('#security-events')) void securityRequest('/api/auth/events').then(result => { if (root.isConnected && isUnlocked()) root.querySelector('#security-events').innerHTML = result.events.map(row => '<article><time>' + date(row.created_at) + '</time><span>' + esc(labels[row.event] || row.event) + '</span></article>').join(''); }).catch(error => { if (root.isConnected) root.querySelector('#security-events').textContent = error.message; });
 }
 async function loadSessions(root) {
   try {

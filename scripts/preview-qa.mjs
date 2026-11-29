@@ -38,7 +38,7 @@ online.publishAvailability(data.appointments.map(({ id, date, time, duration, st
 online.close(); db.close();
 await writeFile(path.join(directory, 'cuenta-ficticia.json'), JSON.stringify({ email, password, recoveryCode }), { mode: 0o600 });
 for (const name of ['PUBLIC_ORIGIN', 'AZORA_SETUP_TOKEN', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_PRICE_ID', 'RESEND_API_KEY', 'MAIL_FROM', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY']) delete process.env[name];
-process.env.PORT = '0'; process.env.AZORA_DATA_DIR = directory; process.env.AZORA_INTEGRATION_KEY = integrationKey; process.env.AZORA_BACKUP_DIR = path.join(directory, 'copias-ficticias');
+process.env.AZORA_MULTI_ACCOUNT = '0'; process.env.PORT = '0'; process.env.AZORA_DATA_DIR = directory; process.env.AZORA_INTEGRATION_KEY = integrationKey; process.env.AZORA_BACKUP_DIR = path.join(directory, 'copias-ficticias');
 console.log('Demostración con datos ficticios. Cuenta: revision@example.test');
 console.log('Directorio QA: ' + directory);
 await import('../server.js');

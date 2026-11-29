@@ -1,17 +1,19 @@
 import { createVault, unlockVault, rewrapVault, seal, unseal, SEALED_FORMAT } from './vault.js';
 import { configureEncryption, protectLocalRecords, readAccount, saveAccount } from './db.js';
 import { validateData } from './domain.js';
+import { decoratePlatformAccess } from './access-view.js';
 
 let account = null, key = null, csrf = '', onlineSession = false, onUnlock, onLock, busy = false, locking = false;
 let lastActivity = Date.now(), hiddenAt = 0;
 let accessGeneration = 0;
 let freshUntil = 0;
+let accessViewGeneration = 0, registrationChallenge = '', mfaRequested = false, accessEmailHint = '';
 let cancelRecoveryPresentation = null, identityPrompt = null;
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('azora-access') : null;
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const isUnlocked = () => !!key;
-export const accountInfo = () => account && { id: account.id, name: account.name, email: account.email, mfaEnabled: !!account.mfaEnabled, mfaAvailable: !!account.mfaAvailable, remote: !!account.remote };
+export const accountInfo = () => account && { id: account.id, name: account.name, email: account.email, mfaEnabled: !!account.mfaEnabled, mfaAvailable: !!account.mfaAvailable, remote: !!account.remote, role: account.role || 'business', businessName: account.businessName || '', companySlug: account.companySlug || null };
 export const hasServerSession = () => onlineSession;
 export const recoveryConfigured = () => account?.vault.version === 2;
 export const hasRecentIdentity = () => isUnlocked() && freshUntil > Date.now();
@@ -83,7 +85,7 @@ function errorMessage(message) {
   const target = $('#auth-error'); if (!target) return;
   target.textContent = message; target.hidden = false; target.focus();
 }
-function renderAccess(setup, serverAvailable, cached, message = '', setupTokenRequired = false, requiresTotp = false, remote = false) {
+function renderAccess(setup, serverAvailable, cached, message = '', setupTokenRequired = false, requiresTotp = false, remote = false, platform = null) {
   document.body.classList.add('is-locked');
   document.title = 'Azora · ' + (setup ? 'Crear cuenta propietaria' : 'Acceso a tu consulta');
   $('#auth-screen').innerHTML = '<div class="access-frame"><aside class="access-context"><a href="#hoy" class="access-brand" aria-label="Azora"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 32 17 6h6l12 26h-8l-7-17-7 17Z" fill="currentColor"/><rect x="29" y="5" width="6" height="6" rx="1" fill="#c48454"/></svg><span>azora.</span></a><div><p class="access-eyebrow">ACCESO A LA CONSULTA</p><h1>' + (setup ? 'Configura quién puede abrir este espacio.' : 'La agenda y los expedientes requieren tu acceso.') + '</h1><p>Los registros del navegador y las copias del servidor local se cifran. Tu contraseña permite abrirlos; no se guarda en este dispositivo.</p></div><p class="access-boundary">Una consulta · una cuenta propietaria<br>No es una cuenta en la nube.</p></aside><section class="access-form-region"><div class="access-connection">' + (serverAvailable ? 'Servidor local disponible' : 'Desbloqueo de la copia de este navegador') + '</div><h2>' + (setup ? 'Crear cuenta propietaria' : 'Abrir mi consulta') + '</h2><p class="access-description">' + (setup ? 'Esta cuenta protegerá los registros existentes y los que agregues a partir de ahora.' : 'Usa la contraseña de este espacio para descifrar tu copia local.') + '</p>' + (!serverAvailable ? '<p class="access-notice">El servidor no está disponible. ' + (cached ? 'Puedes trabajar con la copia cifrada que ya existe aquí. El respaldo del servidor se reanudará cuando vuelvas a iniciar sesión con él disponible.' : 'Inicia Azora con npm start para configurar el primer acceso. No se borraron tus registros.') + '</p>' : '') + '<form id="access-form" novalidate><div id="auth-error" class="access-error" tabindex="-1" role="alert" hidden></div>' + (setup ? '<label>Nombre del profesional<input name="name" autocomplete="name" maxlength="120" required></label>' : '') + '<label>Correo de la cuenta<input name="email" type="email" autocomplete="username" maxlength="150" required value="' + escape(cached?.email || '') + '"></label><label>Contraseña<span class="access-password-field"><input name="password" type="password" autocomplete="' + (setup ? 'new-password' : 'current-password') + '" maxlength="128" required><button type="button" id="show-access-password" aria-pressed="false">Mostrar</button></span></label>' + (setup ? '<p class="access-hint">Usa una frase de al menos 15 caracteres. Puede incluir espacios. Guárdala en un gestor de contraseñas.</p><label>Repite la contraseña<input name="confirmation" type="password" autocomplete="new-password" maxlength="128" required></label><label class="access-ack"><input type="checkbox" name="acknowledge" required><span>Entiendo que, si pierdo la contraseña, Azora no podrá descifrar mis datos. No hay recuperación por correo en esta versión.</span></label>' : '<p class="access-hint">El correo identifica la cuenta; esta versión no verifica ni envía correos de recuperación.</p>') + '<button class="access-submit" type="submit"' + (!serverAvailable && !cached ? ' disabled' : '') + '>' + (setup ? 'Crear cuenta y proteger registros' : serverAvailable ? 'Iniciar sesión' : 'Desbloquear copia local') + '</button><p id="auth-progress" role="status"></p></form><button class="access-retry" type="button" id="retry-access">Volver a comprobar el servidor</button><div class="access-help"><strong>Sobre este acceso</strong><p>La clave de descifrado solo se conserva mientras el espacio está abierto. Se bloqueará tras 10 minutos sin actividad o al volver después de un minuto en segundo plano.</p></div></section></div>';
@@ -96,6 +98,8 @@ function renderAccess(setup, serverAvailable, cached, message = '', setupTokenRe
   if (setupTokenRequired) $('#access-form').insertAdjacentHTML('afterbegin', '<label>Clave de instalación del servidor<input name="setupToken" type="password" autocomplete="off" required maxlength="256"></label>');
   if (!setup && requiresTotp) $('#access-form [type=submit]').insertAdjacentHTML('beforebegin', '<label>Código de tu aplicación autenticadora<input name="totp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required></label>');
   if (setup) $('#access-form .access-ack span').textContent = 'Guardaré la clave de recuperación que Azora mostrará después de crear la cuenta. Sin contraseña ni clave de recuperación no se pueden abrir los registros.';
+  registrationChallenge = '';
+  if (platform) decoratePlatformAccess({ setup, registrationOpen: platform.registrationOpen, remote, siteKey: platform.turnstileSiteKey, onChallenge: token => { registrationChallenge = token; } });
   if (!setup && serverAvailable) {
     $('#retry-access').insertAdjacentHTML('beforebegin', '<button class="access-retry" id="recover-access" type="button">Recuperar acceso con mi clave</button>');
     $('#recover-access').addEventListener('click', () => renderRecovery(cached));
@@ -111,8 +115,10 @@ function renderAccess(setup, serverAvailable, cached, message = '', setupTokenRe
     event.preventDefault(); event.stopPropagation();
     if (busy || locking) return;
     const form = event.currentTarget, values = Object.fromEntries(new FormData(form));
+    accessEmailHint = values.email?.trim() || '';
     if (!form.elements.email.validity.valid || !values.email.trim()) return errorMessage('Escribe un correo electrónico válido.');
     if (!values.password) return errorMessage('Escribe la contraseña del espacio.');
+    if (setup && platform && (!['business', 'client'].includes(values.role) || (values.role === 'business' && !values.businessName?.trim()))) return errorMessage(!values.role ? 'Elige una cuenta de cliente o de empresa.' : 'Escribe el nombre de tu consulta o empresa.');
     if (setup && (!values.name.trim() || [...values.password].length < 15 || values.password !== values.confirmation || values.acknowledge !== 'on')) return errorMessage(!values.name.trim() ? 'Escribe el nombre del profesional.' : values.password !== values.confirmation ? 'Las contraseñas no coinciden.' : values.acknowledge !== 'on' ? 'Confirma que comprendes cómo se recuperan los datos cifrados.' : 'Usa una frase de al menos 15 caracteres.');
     const attempt = accessGeneration;
     busy = true; form.querySelector('[type=submit]').disabled = true;
@@ -122,7 +128,7 @@ function renderAccess(setup, serverAvailable, cached, message = '', setupTokenRe
       if (serverAvailable) {
         let config;
         if (setup) { const created = await createVault(values.password); config = created.config; nextKey = created.key; recoveryCode = created.recoveryCode; }
-        session = await rawRequest('/api/auth/' + (setup ? 'register' : 'login'), jsonOptions('POST', { email: values.email, password: values.password, totp: values.totp, ...(setup ? { name: values.name, vault: config, setupToken: values.setupToken || '' } : {}) }, ''));
+        session = await rawRequest('/api/auth/' + (setup ? 'register' : 'login'), jsonOptions('POST', { email: values.email, password: values.password, totp: values.totp, ...(setup ? { name: values.name, vault: config, setupToken: values.setupToken || '', ...(platform ? { role: values.role, businessName: values.businessName || '', challengeToken: registrationChallenge } : {}) } : {}) }, ''));
         nextAccount = session.account;
         nextKey ||= await unlockVault(values.password, nextAccount.vault);
       } else {
@@ -131,13 +137,14 @@ function renderAccess(setup, serverAvailable, cached, message = '', setupTokenRe
       }
       form.reset(); values.password = ''; values.confirmation = ''; values.setupToken = ''; values.totp = '';
       if (attempt !== accessGeneration) return;
+      channel?.postMessage('lock');
       account = nextAccount; key = nextKey; csrf = session?.csrf || ''; freshUntil = session?.freshUntil || Date.now() + 5 * 60000; onlineSession = !!session;
-      configureEncryption(key, account.id);
+      configureEncryption(key, account.id, account.legacy !== false);
       if (recoveryCode) await presentRecoveryCode(recoveryCode);
       if (attempt !== accessGeneration || !key) return;
       if ($('#auth-progress')) $('#auth-progress').textContent = 'Protegiendo la copia de este navegador…';
       await protectLocalRecords(); await saveAccount(account);
-      if (onlineSession) await migrateServer();
+      if (onlineSession && account.role !== 'client') await migrateServer();
       if (attempt !== accessGeneration || !key) return;
       await onUnlock();
       if (attempt !== accessGeneration || !key) { onLock?.(); return; }
@@ -145,20 +152,25 @@ function renderAccess(setup, serverAvailable, cached, message = '', setupTokenRe
       document.body.classList.remove('is-locked'); $('#auth-screen').replaceChildren();
     } catch (error) {
       if (attempt !== accessGeneration) return;
+      if (error.code === 'MFA_REQUIRED') mfaRequested = true;
       key = null; csrf = ''; onlineSession = false; configureEncryption(null);
       onLock?.();
       form.elements.password.value = ''; if (form.elements.confirmation) form.elements.confirmation.value = '';
       await showAccess(error.message);
-    } finally { busy = false; if (form.isConnected) form.querySelector('[type=submit]').disabled = !serverAvailable && !cached; }
+    } finally { busy = false; if (form.isConnected) form.querySelector('[type=submit]').disabled = (!serverAvailable && !cached) || !!(setup && platform && (!platform.registrationOpen || (remote && !platform.turnstileSiteKey))); }
   });
 }
 async function showAccess(message = '') {
+  const view = ++accessViewGeneration;
   let cached;
   try { cached = await readAccount(); } catch { /* El formulario mostrará el error al guardar, sin descartar nada. */ }
   try {
     const status = await rawRequest('/api/auth/status');
-    renderAccess(!status.configured, true, cached, message, status.setupTokenRequired, status.requiresTotp, status.remote);
-  } catch { renderAccess(false, false, cached, message); }
+    if (view !== accessViewGeneration) return;
+    const setup = status.platform ? location.hash === '#registro' : !status.configured;
+    renderAccess(setup, true, cached, message, status.setupTokenRequired, status.requiresTotp || mfaRequested, status.remote, status.platform ? status : null);
+    if (accessEmailHint || setup) $('#access-form').elements.email.value = accessEmailHint;
+  } catch { if (view === accessViewGeneration) renderAccess(false, false, cached, message); }
 }
 export async function lockSpace(message = 'El espacio está bloqueado.', broadcast = true) {
   if (locking) return;
@@ -181,9 +193,9 @@ export async function beginAuthentication(unlocked, locked) {
 function presentRecoveryCode(code) {
   return new Promise(resolve => {
     cancelRecoveryPresentation = () => { code = ''; cancelRecoveryPresentation = null; resolve(false); };
-    $('#auth-screen').innerHTML = '<section class="recovery-sheet"><a class="access-brand" href="#hoy">azora.</a><p class="access-eyebrow">RECUPERACIÓN DE TU CONSULTA</p><h1>Guarda esta clave fuera de Azora.</h1><p>Permite recuperar el acceso sin perder los registros si olvidas la contraseña. Quien tenga esta clave puede recuperar tu cuenta. No la envíes por chat ni la guardes junto con tus respaldos.</p><label>Clave de recuperación<textarea id="recovery-code" readonly spellcheck="false">' + escape(code) + '</textarea></label><button type="button" class="btn" id="download-recovery-code">Descargar mi clave</button><label class="access-ack"><input type="checkbox" id="saved-recovery-code"> Ya guardé mi clave en un lugar privado.</label><button type="button" class="access-submit" id="finish-recovery-code" disabled>Continuar a mi consulta</button></section>';
+    $('#auth-screen').innerHTML = '<section class="recovery-sheet"><a class="access-brand" href="#hoy">azora.</a><p class="access-eyebrow">RECUPERACIÓN DE TU CUENTA</p><h1>Guarda esta clave fuera de Azora.</h1><p>Permite recuperar el acceso sin perder los registros si olvidas la contraseña. Quien tenga esta clave puede recuperar tu cuenta. No la envíes por chat ni la guardes junto con tus respaldos.</p><label>Clave de recuperación<textarea id="recovery-code" readonly spellcheck="false">' + escape(code) + '</textarea></label><button type="button" class="btn" id="download-recovery-code">Descargar mi clave</button><label class="access-ack"><input type="checkbox" id="saved-recovery-code"> Ya guardé mi clave en un lugar privado.</label><button type="button" class="access-submit" id="finish-recovery-code" disabled>Continuar a mi cuenta</button></section>';
     $('#download-recovery-code').addEventListener('click', () => {
-      const url = URL.createObjectURL(new Blob(['Azora · Clave privada de recuperación\n\n' + code + '\n\nGuárdala separada de tus respaldos. No la subas a GitHub.\n'], { type: 'text/plain;charset=utf-8' }));
+      const url = URL.createObjectURL(new Blob(['Azora · Clave privada de recuperación\nCuenta: ' + account.email + '\n\n' + code + '\n\nGuárdala separada de tus respaldos. No la subas a GitHub.\n'], { type: 'text/plain;charset=utf-8' }));
       const link = document.createElement('a'); link.href = url; link.download = 'azora-clave-recuperacion.txt'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
     });
     $('#saved-recovery-code').addEventListener('change', event => { $('#finish-recovery-code').disabled = !event.target.checked; });
@@ -191,7 +203,7 @@ function presentRecoveryCode(code) {
   });
 }
 function renderRecovery(cached) {
-  $('#auth-screen').innerHTML = '<section class="recovery-sheet"><a class="access-brand" href="#hoy">azora.</a><h1>Recuperar mi consulta</h1><p>Necesitas la clave privada que guardaste al configurar la recuperación. El correo por sí solo no permite abrir expedientes.</p><form id="access-recovery-form"><label>Correo de la cuenta<input name="email" type="email" autocomplete="username" required value="' + escape(cached?.email || '') + '"></label><label>Clave de recuperación<textarea name="code" autocomplete="off" spellcheck="false" required></textarea></label><label>Nueva contraseña<input name="password" type="password" minlength="15" maxlength="128" autocomplete="new-password" required></label><label>Repite la nueva contraseña<input name="confirmation" type="password" minlength="15" maxlength="128" autocomplete="new-password" required></label><p class="access-error" role="alert" hidden></p><button class="access-submit" type="submit">Recuperar acceso y proteger la cuenta</button></form><button class="access-retry" id="cancel-recovery" type="button">Volver al inicio de sesión</button></section>';
+  $('#auth-screen').innerHTML = '<section class="recovery-sheet"><a class="access-brand" href="#hoy">azora.</a><h1>Recuperar mi cuenta</h1><p>Necesitas la clave privada que guardaste al configurar la recuperación. El correo por sí solo no permite abrir expedientes.</p><form id="access-recovery-form"><label>Correo de la cuenta<input name="email" type="email" autocomplete="username" required value="' + escape(cached?.email || '') + '"></label><label>Clave de recuperación<textarea name="code" autocomplete="off" spellcheck="false" required></textarea></label><label>Nueva contraseña<input name="password" type="password" minlength="15" maxlength="128" autocomplete="new-password" required></label><label>Repite la nueva contraseña<input name="confirmation" type="password" minlength="15" maxlength="128" autocomplete="new-password" required></label><p class="access-error" role="alert" hidden></p><button class="access-submit" type="submit">Recuperar acceso y proteger la cuenta</button></form><button class="access-retry" id="cancel-recovery" type="button">Volver al inicio de sesión</button></section>';
   $('#cancel-recovery').addEventListener('click', () => { accessGeneration++; void showAccess(); });
   $('#access-recovery-form').addEventListener('submit', async event => {
     event.preventDefault(); event.stopPropagation(); const form = event.currentTarget, button = form.querySelector('[type=submit]'), errorBox = form.querySelector('[role=alert]');
@@ -208,10 +220,10 @@ function renderRecovery(cached) {
       form.reset(); values.code = ''; values.password = ''; values.confirmation = '';
       if (attempt !== accessGeneration) return;
       account = session.account; key = next.key; csrf = session.csrf; onlineSession = true; freshUntil = session.freshUntil;
-      configureEncryption(key, account.id); channel?.postMessage('lock'); await presentRecoveryCode(next.recoveryCode);
+      configureEncryption(key, account.id, account.legacy !== false); channel?.postMessage('lock'); await presentRecoveryCode(next.recoveryCode);
       if (attempt !== accessGeneration || !key) return;
       await protectLocalRecords(); await saveAccount(account);
-      await migrateServer(); await onUnlock();
+      if (account.role !== 'client') await migrateServer(); await onUnlock();
       if (attempt !== accessGeneration || !key) { onLock?.(); return; }
       lastActivity = Date.now(); hiddenAt = 0; document.body.classList.remove('is-locked'); $('#auth-screen').replaceChildren();
     } catch (error) {
@@ -242,7 +254,7 @@ export async function changeAccess(currentPassword, newPassword, renewRecovery =
   const session = await rawRequest('/api/auth/' + (newPassword ? 'password' : 'recovery-key'), jsonOptions('POST', { currentPassword, totp, ...(newPassword ? { newPassword } : {}), vault: next.config }));
   if (attempt !== accessGeneration || !key) throw new Error('El acceso se bloqueó. Usa tu contraseña actualizada para iniciar sesión.');
   account = session.account; key = next.key; csrf = session.csrf; freshUntil = session.freshUntil;
-  configureEncryption(key, account.id); await saveAccount(account); channel?.postMessage('lock');
+  configureEncryption(key, account.id, account.legacy !== false); await saveAccount(account); channel?.postMessage('lock');
   return next.recoveryCode || null;
 }
 export async function showRecoveryKey(code) {
@@ -314,3 +326,4 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pageshow', event => { if (event.persisted && key) void lockSpace('Vuelve a abrir el espacio para continuar.'); });
 setInterval(() => { if (key && Date.now() - lastActivity >= 10 * 60000) void lockSpace('Se bloqueó el espacio por inactividad.'); }, 10000);
 channel?.addEventListener('message', event => { if (event.data === 'lock') void lockSpace('La sesión se cerró desde otra pestaña.', false); });
+window.addEventListener('hashchange', () => { if (!key && !busy && !locking && ['#acceso', '#registro'].includes(location.hash)) { if (location.hash === '#registro') { accessEmailHint = ''; mfaRequested = false; } void showAccess(); } });

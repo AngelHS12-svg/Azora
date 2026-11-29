@@ -12,7 +12,7 @@ test('Preparación HTTPS: instalación protegida, cookie Secure, origen y rutas 
   const parent = path.resolve(os.tmpdir()), dir = await mkdtemp(path.join(parent, 'azora-deploy-test-'));
   const token = randomBytes(32).toString('base64url'), origin = 'https://azora.example.test';
   const child = fork(new URL('../server.js', import.meta.url), [], {
-    env: { ...process.env, PORT: '0', AZORA_DATA_DIR: dir, AZORA_BIND_HOST: '127.0.0.1', PUBLIC_ORIGIN: origin, AZORA_SETUP_TOKEN: token, AZORA_INTEGRATION_KEY: randomBytes(32).toString('base64'), AZORA_BACKUP_DIR: '', STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', RESEND_API_KEY: '', VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '', VAPID_SUBJECT: '', TURNSTILE_SITE_KEY: '', TURNSTILE_SECRET_KEY: '' },
+    env: { ...process.env, PORT: '0', AZORA_MULTI_ACCOUNT: '0', AZORA_DATA_DIR: dir, AZORA_BIND_HOST: '127.0.0.1', PUBLIC_ORIGIN: origin, AZORA_SETUP_TOKEN: token, AZORA_INTEGRATION_KEY: randomBytes(32).toString('base64'), AZORA_BACKUP_DIR: '', STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', RESEND_API_KEY: '', VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '', VAPID_SUBJECT: '', TURNSTILE_SITE_KEY: '', TURNSTILE_SECRET_KEY: '' },
     windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
   try {

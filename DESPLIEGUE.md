@@ -1,8 +1,10 @@
 # Preparar Azora por Internet
 
-Azora 1.4 · 20 de noviembre de 2026. El código incluye las integraciones y la configuración de despliegue. **Esta instalación todavía no se ha publicado ni se han conectado proveedores.** No se han contratado servicios ni realizado cargos.
+Azora 1.5 · 28 de noviembre de 2026. El código incluye las integraciones y la configuración de despliegue. **Esta instalación todavía no se ha publicado ni se han conectado proveedores.** No se han contratado servicios ni realizado cargos.
 
-Se prepara una instancia privada por consulta, con una cuenta propietaria. No es una plataforma de varias organizaciones o empleados con roles. Usa primero una instancia de pruebas con registros ficticios y claves de prueba.
+El servidor permite cuentas de cliente y empresa. Cada empresa tiene una consulta independiente y los clientes consultan solo sus reservas. No incluye empleados con permisos dentro de una misma empresa. Usa primero una instancia de pruebas con registros ficticios y claves de prueba.
+
+Antes de publicar esta versión, revisa [CUENTAS_Y_LANZAMIENTO.md](CUENTAS_Y_LANZAMIENTO.md). El registro público requiere HTTPS y Turnstile. Puedes cerrarlo con AZORA_REGISTRATION_OPEN=0. Las empresas nuevas no reutilizan las claves Stripe de la consulta anterior; los pagos por empresa siguen pendientes de una integración propia.
 
 ## 1. Cuentas y requisitos
 
@@ -75,7 +77,7 @@ Si eliges otra plataforma, configura las mismas variables, un disco persistente 
 
 ## 4. Primera cuenta y acceso
 
-Abre el dominio HTTPS. La primera configuración pide AZORA_SETUP_TOKEN además del nombre, correo y contraseña propietaria. Guarda la clave de recuperación fuera de la aplicación, separada de respaldos y claves del servidor. Configura el autenticador TOTP desde Acceso y respaldos.
+Abre el dominio HTTPS. En el registro normal elige Cliente o Empresa/profesional. AZORA_SETUP_TOKEN corresponde a la configuración del modo anterior de compatibilidad, no al registro público de cuentas nuevas. Guarda la clave de recuperación fuera de la aplicación, separada de respaldos y claves del servidor. Configura el autenticador TOTP desde Acceso y respaldos.
 
 No hay usuarios ni contraseñas predeterminados. No hay recuperación por correo. No crees una nueva cuenta ni borres la base para recuperar una instalación existente.
 
@@ -83,7 +85,7 @@ Si trasladas el espacio local, importa el respaldo clínico desde una cuenta con
 
 ## 5. Reservas y Turnstile
 
-Configura el widget para tu dominio y guarda el par de claves en el entorno privado. El servidor comprueba el token, hostname y acción booking; las reservas por Internet permanecen cerradas sin esta configuración.
+Configura el widget para tu dominio y guarda el par de claves en el entorno privado. El servidor comprueba el token y hostname; usa la acción booking para reservas y registration para registros. Las reservas por Internet permanecen cerradas sin esta configuración.
 
 En Reservas y servicios define servicios, duración, precio, anticipo, zona horaria, horario, aviso y plazos. El aviso público solo debe describir el uso real de datos por tu consulta y proveedores. Publicar un texto no sustituye su revisión profesional.
 

@@ -1,6 +1,6 @@
 # Instalar y trasladar Azora
 
-Azora 1.4 · Windows · 20 de noviembre de 2026.
+Azora 1.5 · Windows · 28 de noviembre de 2026.
 
 En el modo local no necesitas contratar hosting ni conectar pagos. En una computadora compartida utiliza datos ficticios y conserva tus archivos privados fuera del repositorio.
 
@@ -30,11 +30,13 @@ No desactives la política de PowerShell: npm.cmd evita el problema de npm.ps1. 
 
 ## 2. Abrir y configurar
 
+La cuenta que ya utilizabas antes de la versión 1.5 se reconoce como empresa. Sus datos permanecen en el espacio anterior. Consulta [CUENTAS_Y_LANZAMIENTO.md](CUENTAS_Y_LANZAMIENTO.md) para conocer los permisos y el almacenamiento por cuenta.
+
 La terminal debe seguir abierta. Para detener tu instancia, Ctrl+C. Después puedes abrir Iniciar-Azora.cmd o ejecutar npm.cmd start.
 
-1. Crea la cuenta propietaria con tu nombre, correo y una frase de al menos 15 caracteres.
+1. En Crear una cuenta elige Cliente o Empresa/profesional. Escribe tu nombre, correo y una frase de al menos 15 caracteres; una empresa también indica el nombre de la consulta.
 2. Descarga o guarda la clave privada de recuperación y confirma que la conservaste. No la guardes junto con el respaldo ni la compartas.
-3. Configura nombre de consulta, profesional y jornada.
+3. Si eres empresa, configura nombre de consulta, profesional y jornada. Si eres cliente, abre Reservar para ver consultas publicadas.
 4. Crea una ficha, programa una cita y registra su atención o un pago recibido.
 5. Abre Configuración → Acceso y respaldos para revisar sesiones, recuperación, segundo factor y copias.
 6. Completa tu aviso y política de conservación en Privacidad y solicitudes.

@@ -2,15 +2,21 @@
 
 Funcionamiento de la aplicación y protección de los datos
 
-Versión 1.4 · 20 de noviembre de 2026
+Versión 1.5 · 28 de noviembre de 2026
 
 Presento Azora como una aplicación para organizar el trabajo de una consulta independiente: citas, pacientes, expedientes y cobros. Esta entrega ya permite realizar esas tareas en una computadora y continuar con la copia del navegador cuando el servidor no está disponible.
 
 El documento explica cómo se utiliza la aplicación, dónde guarda la información y qué medidas protegen los registros. También distingue las funciones listas de las conexiones que todavía deben activarse para recibir reservas, pagos y avisos por Internet.
 
-La versión actual utiliza una cuenta propietaria por consulta. La preparación para Internet está incluida en el código; el servicio público aún no está publicado y los proveedores externos siguen pendientes de conexión.
+La versión actual permite cuentas de cliente y de empresa/profesional. Cada empresa gestiona su propia consulta; el cliente reserva y consulta únicamente sus citas. La preparación para Internet está incluida en el código; el servicio público aún no está publicado y los proveedores externos siguen pendientes de conexión.
 
-## Lo que puede gestionar en Azora
+## Registro e inicio de sesión
+
+Desde Crear una cuenta se elige Cliente o Empresa/profesional. La empresa indica también el nombre de su consulta. Después, el inicio de sesión abre el panel correcto a partir del correo y la contraseña, sin que la persona tenga que elegir sus permisos cada vez.
+
+La cuenta anterior se conserva como empresa con sus registros. Una nueva cuenta no recibe datos de otra consulta. Los clientes pueden buscar empresas con servicios publicados, revisar sus reservas y administrar contraseña, recuperación y sesiones. No pueden entrar al panel clínico ni leer expedientes de otras personas.
+
+## Lo que puede gestionar la empresa en Azora
 
 La navegación principal reúne cuatro destinos: Jornada, Agenda, Pacientes y Cobros. En computadora aparecen en la cabecera; en móvil se ubican en la parte inferior. Configuración concentra los datos de la consulta y los centros de protección, privacidad y servicios.
 
@@ -30,7 +36,7 @@ Si una consulta cuesta $825.50 y se registra un abono de $200.00, Azora muestra 
 
 ## Cómo se utiliza y dónde se guarda
 
-### El recorrido de una consulta
+### El recorrido de la empresa
 
 1. Abra Azora e inicie sesión con la cuenta propietaria.
 2. Cree o busque la ficha del paciente y programe su consulta.
@@ -46,7 +52,9 @@ PWA significa aplicación web progresiva. Azora se usa desde el navegador y pued
 
 Después de iniciar sesión una vez, el navegador conserva una copia cifrada de los registros. El servidor guarda otra copia cifrada en su base de datos. En el modo local ambas están en la misma computadora, por lo que todavía hace falta una copia independiente para cubrir pérdida o daño del equipo.
 
-Sin servidor puede desbloquear la copia del mismo navegador con su contraseña y seguir trabajando. Al volver el servicio debe iniciar sesión para reanudar su respaldo si la sesión terminó. Si dos dispositivos guardaron cambios distintos, Azora conserva la copia local y pide revisarlos; no combina expedientes automáticamente.
+La empresa puede desbloquear, sin servidor, la copia del mismo navegador con su contraseña y seguir trabajando. Al volver el servicio debe iniciar sesión para reanudar su respaldo si la sesión terminó. Si dos dispositivos guardaron cambios distintos, Azora conserva la copia local y pide revisarlos; no combina expedientes automáticamente.
+
+El portal del cliente necesita el servidor para mostrar reservas actuales. Las reservas hechas con una sesión de cliente abierta se vinculan a esa cuenta; no se adjudican citas antiguas por una coincidencia de correo.
 
 Para consultar desde varios dispositivos se necesita una misma instalación privada por Internet con HTTPS. Una instalación local abierta en su computadora no es accesible automáticamente desde el teléfono. Clonar el repositorio descarga el código, no los pacientes ni las contraseñas.
 
@@ -100,7 +108,7 @@ El modo local acepta conexiones solo desde la computadora. La configuración pú
 
 Puede descargar un JSON cifrado y usar Comprobar respaldo para verificar que se abre sin reemplazar registros. Restaurar es otra operación: solicita confirmación, reemplaza los datos del espacio y conserva una copia anterior cifrada. Un respaldo antiguo mantiene el acceso con el que se creó.
 
-El servidor conserva 20 revisiones y permite copias por cambios cada 30 minutos a una carpeta configurada, mientras permanezca encendido. La carpeta debe estar en un medio independiente para cubrir pérdida del equipo. Los archivos viejos no se eliminan automáticamente; revise espacio, estado de las copias y recuperación periódica.
+Cada consulta conserva 20 revisiones y permite copias por cambios cada 30 minutos a una carpeta configurada, mientras permanezca encendido. La carpeta debe estar en un medio independiente para cubrir pérdida del equipo. Los archivos viejos no se eliminan automáticamente; revise espacio, estado de las copias y recuperación periódica.
 
 La configuración privada del servidor también necesita un respaldo separado y protegido. El JSON clínico no contiene todas las tablas operativas ni las claves de proveedores. Perder la clave de integración puede impedir abrir contactos de reservas, secretos TOTP y dispositivos Push aunque conserve su respaldo clínico.
 
@@ -122,11 +130,11 @@ El historial registra acciones de la aplicación y eventos de acceso, pero no es
 
 El flujo público está separado del expediente. El paciente elige un servicio, consulta el costo y los horarios disponibles y proporciona los datos necesarios para reservar. La aplicación vuelve a comprobar el horario antes de confirmar y entrega un enlace privado para revisar o cancelar dentro del plazo definido.
 
-La persona propietaria revisa la reserva y la asocia con una ficha existente o crea una nueva. La disponibilidad pública no incluye las notas clínicas. El enlace permite gestionar la reserva: debe conservarse de forma privada. Las reservas por Internet necesitan servidor activo, HTTPS y protección Turnstile configurada.
+La empresa o profesional revisa la reserva y la asocia con una ficha existente o crea una nueva. La disponibilidad pública no incluye las notas clínicas. El enlace permite gestionar la reserva: debe conservarse de forma privada. Las reservas por Internet necesitan servidor activo, HTTPS y protección Turnstile configurada.
 
 | Conexión | Para qué sirve | Estado |
 | --- | --- | --- |
-| Stripe | Anticipos con tarjeta y suscripción opcional de la consulta. | Implementada y pendiente de activar. |
+| Stripe | Anticipos con tarjeta y suscripción opcional de la consulta anterior. | Las empresas nuevas necesitan una integración de pagos propia; no usan las claves de otra consulta. |
 | Resend | Correo de confirmación de la reserva, sin notas clínicas. | Pendiente de cuenta y remitente verificado. |
 | Web Push | Recordatorios genéricos con Azora cerrada, sin nombres de pacientes. | Pendiente de configuración y permiso del dispositivo. |
 | Turnstile | Verificación de las reservas públicas para reducir solicitudes automatizadas. | Pendiente de claves para el dominio. |
@@ -141,11 +149,11 @@ Los avisos dependen del servidor, navegador, sistema operativo y permiso del usu
 
 ## Estado de entrega y próximos pasos
 
-Azora 1.4 está disponible localmente con agenda, pacientes, expedientes, cobros y las funciones de protección descritas. Las integraciones y la preparación del despliegue están en el código, pero el dominio, hosting y cuentas de proveedores todavía deben conectarse y verificarse.
+Azora 1.5 está disponible localmente con agenda, pacientes, expedientes, cobros y las funciones de protección descritas. Las integraciones y la preparación del despliegue están en el código, pero el dominio, hosting y cuentas de proveedores todavía deben conectarse y verificarse.
 
 ### Qué se comprobó
 
-Se aprobaron 28 pruebas automatizadas. El detector actual no encontró alertas de archivos o credenciales y la revisión npm no reportó vulnerabilidades conocidas en las dependencias. Esto describe el resultado de esas comprobaciones, no demuestra la ausencia de todos los problemas de seguridad.
+Se aprobaron 32 pruebas automatizadas. Se comprobaron registros de empresa y cliente, separación de datos, permisos, reservas propias y conservación de la consulta anterior. El detector actual no encontró alertas de archivos o credenciales y la revisión npm no reportó vulnerabilidades conocidas en las dependencias. Esto describe el resultado de esas comprobaciones, no demuestra la ausencia de todos los problemas de seguridad.
 
 Con registros ficticios se recorrieron reserva pública, incorporación a la agenda, solicitud de privacidad, enmienda de nota, respaldo cifrado y comprobación sin restaurar. También se revisaron pantallas móviles y la reapertura de cinco pacientes sin el servidor de pruebas. Los proveedores externos se comprobaron con simulaciones; no hay una validación real de todos sus servicios.
 
@@ -157,7 +165,7 @@ Con registros ficticios se recorrieron reserva pública, incorporación a la age
 4. Completar el aviso de privacidad, conservación y procedimientos de atención de solicitudes.
 5. Realizar una revisión independiente de seguridad y del uso profesional antes de incorporar expedientes reales.
 
-No se ha publicado una aplicación en tiendas. La versión no incluye varias consultas en una base, personal con roles, recuperación por correo, borrado remoto de copias offline ni rotación completa de la clave clínica. El funcionamiento local y la preparación pública son una base funcional que requiere operación y mantenimiento responsables.
+No se ha publicado una aplicación en tiendas. La versión separa las consultas en bases independientes. No incluye empleados con permisos dentro de una empresa, verificación de correo o de empresas, pagos propios por empresa, recuperación por correo, borrado remoto de copias offline ni rotación completa de la clave clínica. El funcionamiento local y la preparación pública son una base funcional que requiere operación y mantenimiento responsables.
 
 ### Documentación y referencias
 

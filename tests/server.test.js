@@ -28,7 +28,7 @@ test('API protegida: migración cifrada, sesión, CSRF, persistencia y archivos 
   const { config, key } = await createVault(password);
   trace('clave lista');
   const start = async () => {
-    child = spawn(process.execPath, ['server.js'], { cwd, env: { ...process.env, PORT: '0', AZORA_DATA_DIR: dir }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(process.execPath, ['server.js'], { cwd, env: { ...process.env, PORT: '0', AZORA_DATA_DIR: dir, AZORA_MULTI_ACCOUNT: '0' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     await new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('No inició el servidor temporal.')), 10000);

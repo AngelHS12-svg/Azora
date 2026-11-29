@@ -5,6 +5,7 @@ import { beginAuthentication, isUnlocked, authenticatedRequest, hasServerSession
 import { renderSecurityCenter, bindSecurityCenter } from './security-ui.js';
 import { renderPrivacy, bindPrivacy } from './privacy-ui.js';
 import { renderOnlineCenter, bindOnlineCenter } from './online-ui.js';
+import { startClientPortal } from './client-ui.js';
 
 const $ = selector => document.querySelector(selector);
 const main = $('#main'), editor = $('#editor');
@@ -25,6 +26,7 @@ const moneyMarkup = value => {
 const sampleNotice = () => data().patients.some(p => p.id.startsWith('sample-')) ? '<div class="sample-notice">' + svg('info') + '<span>Vista con registros de ejemplo. Los pacientes y los pagos de muestra son ficticios.</span></div>' : '';
 const statusPill = a => '<span class="status-pill ' + a.status + '"><i></i>' + STATUSES[a.status] + '</span>';
 let appointmentDraft = null, returnFocus = null;
+let stopClientPortal = null;
 
 let state, section = 'hoy', selectedDate = localDate(), selectedAppointment = '', recordPatient = '', query = '', statusFilter = '', showArchived = false, ledgerFilter = 'pending';
 let syncBusy = false, conflict = false, syncError = '', toastTimer, installPrompt, uiSaving = false;
@@ -52,6 +54,7 @@ function toast(message) {
   toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 4500);
 }
 function syncStatus() {
+  if (accountInfo()?.role === 'client') return;
   const copy = !hasServerSession() && isUnlocked() ? 'Copia local desbloqueada' : conflict ? 'Revisar cambios entre equipos' : !navigator.onLine ? (state?.dirty ? 'Sin conexión · cambios locales' : 'Sin conexión · datos locales') : syncBusy ? 'Actualizando copia local…' : syncError ? 'Guardado aquí · copia pendiente' : state?.dirty ? 'Cambios por respaldar' : state?.syncedAt ? 'Copia local al día' : 'Guardado local disponible';
   $('#sync-copy').textContent = copy;
   if ($('#settings-sync-copy')) $('#settings-sync-copy').textContent = copy;
@@ -74,7 +77,7 @@ async function sync() {
       await withWorkspaceLock(async () => {
       const latest = await readWorkspace();
       if (latest && latest.generation !== state.generation) state = latest;
-      if (!remote.data && !state.dirty && generation === state.generation && (state.syncedAt || state.data.patients.length || state.data.appointments.length)) {
+      if (!remote.data && !state.dirty && generation === state.generation && (state.syncedAt || state.data.patients.length || state.data.appointments.length || accountInfo()?.businessName)) {
         state = { ...state, revision: 0, syncedAt: null, dirty: true };
         await saveWorkspace(state);
       }
@@ -214,7 +217,7 @@ function renderSettings() {
     (conflict ? '<div class="notice"><strong>Hay cambios guardados desde otro navegador.</strong> Tu versión local sigue protegida. Descárgala antes de cargar la versión del servidor.<div class="button-group">' + btn('Descargar mis datos locales', 'export-backup') + btn('Cargar versión del servidor', 'resolve-conflict') + '</div></div>' : '') +
     '<div class="settings-grid"><section class="panel settings-card"><h2>Datos de la consulta</h2><form id="settings-form"><label>Nombre del espacio<input name="practice" value="' + esc(s.practice) + '" required maxlength="100"></label><label>Profesional<input name="professional" value="' + esc(s.professional) + '" maxlength="120"></label><div class="form-row"><label>Inicio de jornada<input name="start" type="time" value="' + s.start + '" required></label><label>Fin de jornada<input name="end" type="time" value="' + s.end + '" required></label></div><label>Avisar antes de la cita<select name="reminderMinutes">' + [5, 10, 15, 30, 60].map(n => '<option value="' + n + '"' + (n === s.reminderMinutes ? ' selected' : '') + '>' + n + ' minutos</option>').join('') + '</select></label><div class="form-error" role="alert" hidden></div><button class="btn primary" type="submit">Guardar configuración</button></form></section>' +
     '<section class="panel settings-card"><h2>Datos y respaldo</h2><p>Tus registros se guardan cifrados en este navegador. Con una sesión activa, el servidor de tu consulta conserva otra copia cifrada. Descarga un respaldo cifrado para guardarlo por separado.</p><div class="info-line"><strong>Estado actual</strong><br><span id="settings-sync-copy">' + esc($('#sync-copy').textContent) + '</span><br><small id="settings-sync-time">' + (state.syncedAt ? 'Último respaldo: ' + datetime(state.syncedAt) : 'Todavía no hay un respaldo confirmado.') + '</small></div><div class="button-group">' + btn('Respaldar ahora', 'sync') + btn('Descargar respaldo cifrado', 'export-backup') + '</div><label>Restaurar respaldo<input id="import-backup" type="file" accept=".json,application/json"></label><p>Antes de restaurar se conserva una copia de recuperación de tu información actual.</p><div class="button-group">' + btn('Recuperar copia anterior', 'recover') + '</div></section>' +
-    '<section class="panel settings-card"><h2>Recordatorios de citas</h2><p>Recibe avisos locales mientras Azora está abierta. El navegador solicita permiso solo cuando activas esta opción.</p><div class="button-group">' + btn('Permitir avisos de citas', 'enable-notifications') + '</div><p>Permiso: ' + ('Notification' in window ? esc(Notification.permission) : 'No disponible en este navegador') + '. Los avisos con la aplicación cerrada y los mensajes al paciente requieren un servicio Push externo.</p></section><section class="panel settings-card"><h2>Acerca de esta versión</h2><p>Azora 1.4 · una cuenta propietaria por consulta. Agenda, expedientes, pagos y reservas con acceso protegido.</p><div class="info-line">Consulta el estado de reservas, correo, pagos y Push en Reservas y servicios. Cada conexión requiere su configuración.</div><div class="info-line">Los pagos manuales corresponden a dinero recibido. Los anticipos en línea se incorporan tras la confirmación firmada de Stripe; las devoluciones se gestionan con el proveedor.</div><p>La instalación local funciona en esta computadora. La versión por Internet requiere un servidor privado con HTTPS y almacenamiento persistente.</p></section><section class="panel settings-card"><h2>Acceso, recuperación y respaldos</h2><p>Actualiza tu contraseña, configura la recuperación, controla las sesiones y comprueba tus copias cifradas.</p><div class="button-group">' + btn('Abrir acceso y respaldos', 'security-center', '', 'primary') + '</div></section></div></div>';
+    '<section class="panel settings-card"><h2>Recordatorios de citas</h2><p>Recibe avisos locales mientras Azora está abierta. El navegador solicita permiso solo cuando activas esta opción.</p><div class="button-group">' + btn('Permitir avisos de citas', 'enable-notifications') + '</div><p>Permiso: ' + ('Notification' in window ? esc(Notification.permission) : 'No disponible en este navegador') + '. Los avisos con la aplicación cerrada y los mensajes al paciente requieren un servicio Push externo.</p></section><section class="panel settings-card"><h2>Acerca de esta versión</h2><p>Azora 1.5 · cada empresa gestiona su propia consulta. Agenda, expedientes, pagos y reservas con acceso protegido.</p><div class="info-line">Consulta el estado de reservas, correo, pagos y Push en Reservas y servicios. Cada conexión requiere su configuración.</div><div class="info-line">Los pagos manuales corresponden a dinero recibido. Los anticipos en línea se incorporan tras la confirmación firmada de Stripe; las devoluciones se gestionan con el proveedor.</div><p>La instalación local funciona en esta computadora. La versión por Internet requiere un servidor privado con HTTPS y almacenamiento persistente.</p></section><section class="panel settings-card"><h2>Acceso, recuperación y respaldos</h2><p>Actualiza tu contraseña, configura la recuperación, controla las sesiones y comprueba tus copias cifradas.</p><div class="button-group">' + btn('Abrir acceso y respaldos', 'security-center', '', 'primary') + '</div></section></div></div>';
 }
 function render() {
   if (!state || !isUnlocked()) return;
@@ -562,6 +565,7 @@ $('#sync-button').addEventListener('click', () => {
   dialog(heading,'<div class="storage-status-detail">'+svg('backup')+'<p>Azora cifra los registros antes de guardarlos en el navegador y en el servidor de tu consulta. Mantén otra copia cifrada en una ubicación independiente.</p><dl><div><dt>Estado</dt><dd>'+esc($('#sync-copy').textContent)+'</dd></div><div><dt>Última copia confirmada</dt><dd>'+(state.syncedAt?datetime(state.syncedAt):'Todavía no se ha creado')+'</dd></div></dl></div><div class="button-group">'+btn('Actualizar copia ahora','sync','','primary')+btn('Ver configuración','open-settings')+'</div>','ALMACENAMIENTO');
 });
 window.addEventListener('hashchange', async () => {
+  if (!isUnlocked() || accountInfo()?.role === 'client') return;
   const target = location.hash.slice(1);
   if (await mayLeave()) { recordPatient = ''; navigate(target, true); }
   else history.pushState(null, '', '#' + section);
@@ -601,10 +605,12 @@ async function checkReminders() {
   }
 }
 async function boot() {
+  if (accountInfo()?.role === 'client') { stopClientPortal = startClientPortal(); return; }
   await withWorkspaceLock(async () => {
   state = await readWorkspace();
   if (!state) {
     const initial = migratePrototype();
+    if (accountInfo()?.businessName) { initial.settings.practice = accountInfo().businessName; initial.settings.professional = accountInfo().name; }
     state = { data: initial, revision: 0, dirty: initial.appointments.length > 0, generation: uid(), syncedAt: null };
     await saveWorkspace(state);
   }
@@ -617,6 +623,7 @@ async function boot() {
 }
 
 function clearUnlockedView() {
+  stopClientPortal?.(); stopClientPortal = null;
   state = undefined; recordPatient = ''; selectedAppointment = ''; query = ''; appointmentDraft = null;
   returnFocus = null; conflict = false; syncError = ''; reminded.clear();
   if (editor.open) editor.close();

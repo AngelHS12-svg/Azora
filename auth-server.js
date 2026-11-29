@@ -29,7 +29,7 @@ export function createAuthentication(db, options = {}) {
   if (!ownerColumns.includes('mfa_last_step')) db.exec('ALTER TABLE owner ADD COLUMN mfa_last_step INTEGER NOT NULL DEFAULT -1');
   let hashing = false;
   const owner = () => db.prepare('SELECT * FROM owner WHERE id=1').get();
-  const publicOwner = row => ({ id: row.account_id, email: row.email, name: row.name, vault: JSON.parse(row.vault), mfaEnabled: !!row.mfa_secret, mfaAvailable: !!options.mfaAvailable, remote: !!options.secure });
+  const publicOwner = row => ({ id: row.account_id, email: row.email, name: row.name, vault: JSON.parse(row.vault), mfaEnabled: !!row.mfa_secret, mfaAvailable: !!options.mfaAvailable, remote: !!options.secure, ...(options.identity ? options.identity() : {}) });
   const audit = event => { db.prepare('INSERT INTO security_events (event,created_at) VALUES (?,?)').run(event, new Date().toISOString()); db.exec('DELETE FROM security_events WHERE id < (SELECT MAX(id)-1999 FROM security_events)'); };
   const cookieName = () => typeof options.cookieName === 'function' ? options.cookieName() : options.cookieName || 'azora_session';
   const cookie = (token, maxAge = 28800) => `${cookieName()}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${options.secure ? '; Secure' : ''}`;
@@ -49,6 +49,7 @@ export function createAuthentication(db, options = {}) {
     db.prepare('DELETE FROM sessions WHERE expires_at<=?').run(now);
     db.prepare('INSERT INTO sessions (token_hash,csrf,created_at,touched_at,expires_at,reauth_until,agent) VALUES (?,?,?,?,?,?,?)').run(hash(token), csrf, now, now, now + 8 * 3600000, now + 5 * 60000, String(req.headers['user-agent'] || 'Navegador local').slice(0, 180));
     res.setHeader('Set-Cookie', cookie(token));
+    options.onSession?.(hash(token), row.account_id);
     return { account: publicOwner(row), csrf, expiresAt: now + 8 * 3600000, freshUntil: now + 5 * 60000 };
   };
   const rejectAttempt = reply => {
@@ -117,6 +118,7 @@ export function createAuthentication(db, options = {}) {
         const token = random();
         db.prepare('DELETE FROM recovery_tickets WHERE expires_at<=?').run(Date.now());
         db.prepare('INSERT INTO recovery_tickets VALUES (?,?,?)').run(hash(token), hash(row.vault), Date.now() + 5 * 60000);
+        options.onRecovery?.(hash(token), row.account_id);
         db.exec('DELETE FROM login_limit'); audit('recovery_started');
         reply(200, { ticket: token, account: publicOwner(row) }); return true;
       }
@@ -235,5 +237,5 @@ export function createAuthentication(db, options = {}) {
     if (!['GET', 'HEAD'].includes(req.method) && !equal(req.headers['x-csrf-token'] || '', current.csrf)) { reply(403, { error: 'La solicitud no tiene una protección de sesión válida.' }); return false; }
     return true;
   }
-  return { route, authorize, requireRecent, owner: () => owner()?.account_id, account: () => owner() && publicOwner(owner()), audit };
+  return { route, authorize, requireRecent, session, owner: () => owner()?.account_id, account: () => owner() && publicOwner(owner()), audit };
 }

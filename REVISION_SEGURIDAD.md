@@ -1,4 +1,12 @@
-# Seguimiento de seguridad de Azora 1.4
+# Seguimiento de seguridad de Azora 1.5
+
+28 de noviembre de 2026. Las cuentas de empresa y cliente, su separación y las pruebas nuevas se describen en [CUENTAS_Y_LANZAMIENTO.md](CUENTAS_Y_LANZAMIENTO.md), [SEGURIDAD.md](SEGURIDAD.md) y [PRUEBAS.md](PRUEBAS.md). La revisión actual pasa 32 pruebas y mantiene 0 alertas del detector.
+
+Cada empresa tiene una base propia, los clientes no acceden a las APIs clínicas y las copias del navegador se guardan por cuenta. La consulta anterior conserva su acceso y registros. El registro público requiere Turnstile y HTTPS; falta verificación de correo/empresa, integración de dinero por empresa, pruebas con proveedores reales y revisión independiente antes del lanzamiento público.
+
+## Seguimiento anterior de la versión 1.4
+
+El texto siguiente conserva el estado de esa entrega y sus referencias; sus pendientes no sustituyen los límites actuales de 1.5.
 
 20 de noviembre de 2026. El diagnóstico original de 1.3 se conserva más abajo como antecedente. **Los pendientes y afirmaciones de ese diagnóstico corresponden a la versión anterior.** El estado actual se describe aquí, en [SEGURIDAD.md](SEGURIDAD.md) y [PRUEBAS.md](PRUEBAS.md).
 

@@ -1,10 +1,20 @@
-# Seguridad de Azora 1.4
+# Seguridad de Azora 1.5
 
-20 de noviembre de 2026. Esta entrega implementa protecciones y pruebas; no constituye una auditoría independiente, certificación ni garantía de seguridad absoluta.
+28 de noviembre de 2026. Esta entrega implementa protecciones y pruebas; no constituye una auditoría independiente, certificación ni garantía de seguridad absoluta.
+
+## Separación de empresas y clientes
+
+El servidor obtiene la identidad de la sesión y selecciona su base; no acepta un identificador de empresa del navegador para elegir registros privados. Una empresa no puede leer el espacio de otra y un cliente recibe 403 al solicitar las APIs clínicas. Los enlaces públicos incluyen la consulta de destino.
+
+Las copias de IndexedDB usan nombres por cuenta y cifrado vinculado a su identificador. La consulta anterior conserva sus claves locales sin mezclarse con registros nuevos. Un cambio de cuenta bloquea otras pestañas del origen para evitar mezclar sesiones. Las reservas del portal se vinculan a la cuenta autenticada; no se asignan por una coincidencia de nombre o correo.
+
+AZORA_REGISTRATION_OPEN=0 cierra nuevos registros. Por Internet, el registro requiere Turnstile con la acción registration, además de los límites de peticiones existentes. No hay todavía verificación de correo, verificación de empresas ni personal con permisos dentro de una misma consulta. No debe afirmarse que una empresa está acreditada por estar registrada.
+
+Las empresas nuevas no usan las claves Stripe de la consulta anterior. Su integración de cobros debe configurarse por separado antes de activar dinero real.
 
 ## Acceso y registros
 
-- Una cuenta propietaria por instancia. Frases de 15 a 128 caracteres, verificador scrypt con sal independiente, N=131072, r=8, p=1. Se rechazan algunas frases comunes; no se consulta una base completa de contraseñas comprometidas.
+- Cuentas de cliente y empresa separadas por el servidor. Cada empresa tiene su propia base y cuenta propietaria. Frases de 15 a 128 caracteres, verificador scrypt con sal independiente, N=131072, r=8, p=1. Se rechazan algunas frases comunes; no se consulta una base completa de contraseñas comprometidas.
 - Límite persistente tras cinco fallos y límites de solicitudes en la API.
 - Sesiones aleatorias guardadas como hash; cookie HttpOnly, SameSite=Strict, vencimiento absoluto de 8 horas y por inactividad del servidor de 30 minutos. Revocación individual y de otras sesiones.
 - Confirmación reciente de identidad para operaciones sensibles. TOTP opcional, QR generado localmente, secreto cifrado en servidor y rechazo de códigos repetidos.
@@ -71,7 +81,7 @@ Siete Word/ZIP/capturas de versiones iniciales permanecen en el historial local 
 
 ## Límites antes de operación pública real
 
-Faltan auditoría independiente, pruebas con proveedores reales y recuperación completa de infraestructura. No hay multiusuario, roles, varias consultas en una base, recuperación por correo, revocación offline, rotación completa de clave clínica, servicio distribuido ni protección de infraestructura contra DDoS. Los límites de solicitudes detrás del proxy se comparten por IP del proxy; deben complementarse en el perímetro.
+Faltan auditoría independiente, pruebas con proveedores reales y recuperación completa de infraestructura. Hay cuentas de empresa y cliente con datos separados; no hay empleados con roles dentro de una empresa, recuperación ni verificación por correo, revocación offline, rotación completa de clave clínica, servicio distribuido ni protección de infraestructura contra DDoS. Los límites de solicitudes detrás del proxy se comparten por IP del proxy; deben complementarse en el perímetro.
 
 La configuración de contenedores no se construyó aquí porque Docker no está disponible. El flujo HTTPS se probó como configuración de aplicación en loopback, simulando el proxy; no se ha validado un certificado ni un dominio público real. Ver [DESPLIEGUE.md](DESPLIEGUE.md).
 

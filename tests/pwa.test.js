@@ -1,0 +1,27 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+
+test('PWA: el primer precaché abre la versión del documento sin red y excluye APIs privadas', async () => {
+  const origin = 'https://azora.example.test/', entries = new Map(), handlers = new Map();
+  const cache = {
+    async addAll(resources) { for (const value of resources) { const url = new URL(value, origin), file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1); const body = await readFile(new URL('../' + file, import.meta.url), 'utf8'); entries.set(url.href, new Response(body)); } },
+    async match(value) { const url = new URL(typeof value === 'string' ? value : value.url, origin); return entries.get(url.href)?.clone(); },
+  };
+  const self = { location: { href: origin + 'sw.js', origin: new URL(origin).origin }, skipWaiting: async () => {}, clients: { claim: async () => {} }, addEventListener: (type, callback) => handlers.set(type, callback) };
+  const context = vm.createContext({ self, URL, Response, caches: { open: async () => cache }, fetch: async () => { throw new Error('Sin red'); } });
+  vm.runInContext(await readFile(new URL('../sw.js', import.meta.url), 'utf8'), context);
+  let installed; handlers.get('install')({ waitUntil(value) { installed = value; } }); await installed;
+  const html = await (await cache.match('./index.html')).text();
+  const resources = [...html.matchAll(/(?:href|src)="([^"#]+\.(?:css|js)(?:\?[^" ]*)?)"/g)].map(match => match[1]);
+  assert.ok(resources.length >= 4);
+  for (const value of resources) {
+    let response; handlers.get('fetch')({ request: { method: 'GET', url: new URL(value, origin).href, mode: 'same-origin' }, respondWith(promise) { response = promise; } });
+    assert.ok(response, value); assert.equal((await response).status, 200, value);
+  }
+  for (const endpoint of ['api/state', 'api/client/reservations', 'api/auth/session', 'reservar?consulta=ejemplo']) {
+    let handled = false; handlers.get('fetch')({ request: { method: 'GET', url: origin + endpoint, mode: 'same-origin' }, respondWith() { handled = true; } }); assert.equal(handled, false, endpoint);
+  }
+  for (const [url,response] of entries) if (url.endsWith('.js')) for (const dependency of (await response.clone().text()).matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)) assert.ok(await cache.match(new URL(dependency[1], url).href), dependency[1]);
+});

@@ -5,7 +5,9 @@ const day = value => new Date(value + 'T12:00:00Z').toLocaleDateString('es-MX', 
 let config, selectedService, selectedDate, selectedTime = '', loadingSlots = 0, challengeToken = '', widgetId, currentReservation;
 let requestId = crypto.randomUUID(), privateToken = [...crypto.getRandomValues(new Uint8Array(32))].map(n => n.toString(16).padStart(2, '0')).join('');
 async function api(path, value) {
-  const response = await fetch(path, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(20000), ...(value ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) } : {}) });
+  const endpoint = new URL(path, location.origin), company = new URLSearchParams(location.search).get('consulta');
+  if (company) endpoint.searchParams.set('consulta', company);
+  const response = await fetch(endpoint, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(20000), ...(value ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) } : {}) });
   const result = await response.json(); if (!response.ok) throw new Error(result.error || 'No se pudo completar la reserva.'); return result;
 }
 function showError(message) { const box = document.querySelector('#booking-error'); if (box) { box.hidden = false; box.textContent = message; box.focus(); } }

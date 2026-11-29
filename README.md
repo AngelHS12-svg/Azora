@@ -1,6 +1,6 @@
-# Azora 1.4
+# Azora 1.5
 
-PWA para una consulta independiente: agenda, pacientes, expedientes y cobros, con trabajo sin conexión. Una instalación tiene **una cuenta propietaria**. La navegación conserva los cuatro destinos de la aplicación y añade centros específicos de protección, privacidad y reservas.
+PWA para una consulta independiente: agenda, pacientes, expedientes y cobros, con trabajo sin conexión. Cada persona puede crear una cuenta de **cliente** o de **empresa/profesional**. Cada empresa tiene su propia consulta; los clientes ven sus propias reservas. La navegación conserva los cuatro destinos de la aplicación y añade centros específicos de protección, privacidad y reservas.
 
 ## Iniciar en esta computadora
 
@@ -17,12 +17,21 @@ Abre **[http://127.0.0.1:4187/](http://127.0.0.1:4187/)**. También puedes usar 
 
 El modo local escucha en 127.0.0.1. Usa siempre la misma dirección y perfil del navegador. Clonar el código no copia pacientes, contraseñas ni configuración privada.
 
+- [Cuentas de cliente y empresa y preparación del lanzamiento](CUENTAS_Y_LANZAMIENTO.md).
 - [Instalación y traslado entre computadoras](INSTALACION.md).
 - [Reporte para el cliente sobre funciones y protección de datos](REPORTE_CLIENTE.md).
 - [Preparar la versión en Internet y conectar proveedores](DESPLIEGUE.md).
 - [Protecciones, claves y límites](SEGURIDAD.md).
 - [Pruebas y evidencia de la entrega](PRUEBAS.md).
 - [Revisión inicial y seguimiento de seguridad](REVISION_SEGURIDAD.md).
+
+## Registro y acceso
+
+Entra en /#acceso y usa Crear una cuenta para abrir /#registro. El registro pide el tipo de cuenta; para una empresa también pide el nombre de la consulta. Al iniciar sesión, el servidor determina qué panel corresponde a la cuenta, sin pedir elegir permisos en el login.
+
+- **Empresa o profesional:** su agenda, pacientes, expedientes, cobros, servicios y reservas recibidas.
+- **Cliente:** sus citas, búsqueda de consultas publicadas y protección de su cuenta. No accede a los expedientes ni al panel clínico.
+- La cuenta anterior se conserva como empresa, con la misma contraseña y los mismos registros. No borres data/ ni crees otra cuenta para recuperar esa consulta.
 
 ## Funciones
 
@@ -46,7 +55,7 @@ Crea tu cuenta desde la pantalla de acceso con una frase privada de 15 a 128 car
 
 Guarda la clave privada de recuperación fuera de Azora y separada de tus respaldos. Las instalaciones anteriores conservan sus registros y completan su cifrado al iniciar sesión. Una cuenta antigua puede crear su recuperación desde Configuración → Acceso y respaldos.
 
-Los registros clínicos se cifran antes de guardarse en IndexedDB y SQLite. La base está en data/ronda.sqlite y conserva 20 revisiones. El cifrado nuevo usa una clave de datos aleatoria envuelta por la contraseña y por una clave de recuperación independiente. La configuración anterior sigue siendo compatible.
+Los registros clínicos se cifran antes de guardarse en IndexedDB y SQLite. La consulta anterior permanece en data/ronda.sqlite. Las cuentas nuevas usan archivos separados en data/accounts/ y el registro de cuentas está en data/platform.sqlite. Cada consulta conserva 20 revisiones. El cifrado nuevo usa una clave de datos aleatoria envuelta por la contraseña y por una clave de recuperación independiente. La configuración anterior sigue siendo compatible.
 
 Tras iniciar sesión una vez, el mismo navegador puede desbloquear su copia sin servidor. Al reconectar, inicia sesión para reanudar el respaldo. Un conflicto de revisión conserva la copia local para revisarla; no mezcla expedientes automáticamente. Los cambios offline pueden entrar en conflicto con una reserva recibida mientras el servidor estaba disponible.
 
@@ -54,9 +63,9 @@ npm run setup crea .env.local con claves privadas de integración, instalación 
 
 ## Uso por Internet
 
-Se incluyen Dockerfile, Compose y Caddy para una instancia privada con HTTPS y disco persistente. La instalación pública exige una clave de instalación para crear la primera cuenta y Turnstile para aceptar reservas. Sigue DESPLIEGUE.md antes de exponer el servidor.
+Se incluyen Dockerfile, Compose y Caddy para una instancia privada con HTTPS y disco persistente. El registro de varias cuentas y las reservas por Internet requieren Turnstile y HTTPS. La clave de instalación se conserva para el modo anterior de compatibilidad. Sigue DESPLIEGUE.md antes de exponer el servidor.
 
-No se ha contratado hosting, configurado un dominio ni publicado esta instalación. No hay organizaciones, personal con roles, múltiples consultas en una base, recuperación por correo, borrado remoto de dispositivos ni rotación completa de la clave de datos.
+No se ha contratado hosting, configurado un dominio ni publicado esta instalación. Las empresas y clientes tienen cuentas separadas. No hay empleados con permisos dentro de una misma empresa, verificación ni recuperación por correo, borrado remoto de dispositivos ni rotación completa de la clave de datos. Las empresas nuevas todavía necesitan una integración de pagos propia; no usan las claves Stripe de la consulta anterior.
 
 ## Validación
 
@@ -73,6 +82,8 @@ Las pruebas usan datos ficticios y bases separadas. El escaneo de credenciales e
 | --- | --- |
 | app.js, ronda.css, index.html | Agenda, expedientes, cobros y navegación adaptable. |
 | domain.js, workspace.js, db.js | Reglas, revisiones, guardado y migración local. |
+| platform-store.js, platform-server.js | Registro por tipo, selección de la cuenta y aislamiento de las consultas. |
+| client-ui.js, client.css, access-view.js | Portal del cliente y registro público. |
 | vault.js, auth-client.js, auth-server.js | Cifrado, acceso, recuperación, sesiones y TOTP. |
 | security-ui.js, backup-server.js | Protección y respaldos cifrados. |
 | privacy-ui.js | Aviso, política y solicitudes de privacidad. |

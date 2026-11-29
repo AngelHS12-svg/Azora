@@ -119,7 +119,7 @@ export function createOnlineServices(db, auth, integrations) {
       const row = db.prepare('SELECT * FROM reservations WHERE id=?').get(id);
       // La reserva ya existe aunque el proveedor de correo no esté disponible.
       let emailSent = false;
-      if (body.email && integrations.status().email) try { emailSent = (await integrations.mail(body.email, 'Confirmación de tu reserva · ' + current.practice, `Tu reserva está registrada: ${service.name}, ${body.date} a las ${body.time} (${current.timeZone}).\nConserva este enlace privado para consultarla o cancelarla:\n${integrations.status().publicOrigin || ''}/reservar#reserva=${id}&clave=${body.token}`, 'booking-' + id)).sent; } catch { auth.audit('booking_email_failed'); }
+      if (body.email && integrations.status().email) try { emailSent = (await integrations.mail(body.email, 'Confirmación de tu reserva · ' + current.practice, `Tu reserva está registrada: ${service.name}, ${body.date} a las ${body.time} (${current.timeZone}).\nConserva este enlace privado para consultarla o cancelarla:\n${integrations.status().publicOrigin || ''}${integrations.status().bookingPath || '/reservar'}#reserva=${id}&clave=${body.token}`, 'booking-' + id)).sent; } catch { auth.audit('booking_email_failed'); }
       auth.audit('public_booking_created'); reply(201, { reservation: publicRow(row), emailSent }); return true;
     }
     if (pathname === '/api/public/reservation') { reply(200, { reservation: publicRow(reservationFor(body)) }); return true; }

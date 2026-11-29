@@ -1,5 +1,21 @@
 # Verificación de Azora
 
+## Cuentas de empresa y cliente 1.5 · 28 de noviembre de 2026
+
+32 pruebas aprobadas y 0 alertas del detector actual. Se añadió cobertura de:
+
+- Registro de dos empresas y dos clientes, inicio y cierre de sesión, correo duplicado y tipo de cuenta determinado por el servidor.
+- Rechazo de lectura y escritura entre consultas; una clave y un archivo cifrado de A no se aceptan en B.
+- APIs clínicas, disponibilidad privada y respaldos bloqueados para clientes.
+- Reservas visibles solo para su cliente y su empresa, incluso ante parámetros que intentan solicitar otra cuenta.
+- Migración de una consulta 1.4 conservando contraseña, identificador de cifrado y revisión de registros, también después de reiniciar.
+- Copias del navegador separadas por cuenta, con conservación del espacio anterior y rechazo de la clave de otra cuenta.
+- Precaché PWA coherente con los archivos que importa la página y exclusión de las APIs privadas.
+
+Navegador en una copia aislada de QA con datos ficticios: selección de ambos tipos de registro, login de cliente, una única reserva propia, búsqueda de consultas, protección de la cuenta y cambio al panel de empresa. Revisión a 320 y 390 píxeles sin desbordamiento horizontal y sin errores de consola en esos recorridos. El alta de credenciales se comprobó programáticamente, sin cambiar contraseñas humanas mediante la interfaz. Capturas locales en artifacts/azora-1.5.
+
+No hubo correos, Push, pagos ni CAPTCHA reales. Las conexiones de proveedores y el despliegue público siguen pendientes. Los resultados de 1.4 que siguen corresponden a esa entrega anterior.
+
 ## Entrega 1.4 · 20 de noviembre de 2026
 
 Resultado actual: **28 pruebas aprobadas, 0 fallidas** en npm run check; detector de archivos y credenciales sin alertas. npm audit --omit=dev reportó **0 vulnerabilidades conocidas**. Sintaxis verificada en los 29 archivos JavaScript del proyecto, scripts y pruebas. Estos resultados no equivalen a una auditoría independiente.

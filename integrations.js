@@ -7,15 +7,16 @@ export function createIntegrations(env = process.env, clients = {}) {
   const origin = env.PUBLIC_ORIGIN || '', encryptionKey = env.AZORA_INTEGRATION_KEY ? Buffer.from(env.AZORA_INTEGRATION_KEY, 'base64') : null;
   if (encryptionKey && encryptionKey.length !== 32) throw new Error('AZORA_INTEGRATION_KEY debe contener 32 bytes en base64.');
   const stripe = clients.stripe || (env.STRIPE_SECRET_KEY ? new Stripe(env.STRIPE_SECRET_KEY, { timeout: 15000, maxNetworkRetries: 2 }) : null);
+  const bookingPath = '/reservar' + (env.AZORA_COMPANY_SLUG ? '?consulta=' + encodeURIComponent(env.AZORA_COMPANY_SLUG) : '');
   const pushReady = !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_SUBJECT && encryptionKey);
   if (pushReady) webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
-  const status = () => ({ internet: !!origin, protectedContacts: !!encryptionKey, payments: !!(stripe && env.STRIPE_WEBHOOK_SECRET && origin), paymentsMode: /^(?:sk|rk)_live_/.test(env.STRIPE_SECRET_KEY || '') ? 'live' : 'test', subscriptions: !!(stripe && env.STRIPE_PRICE_ID && env.STRIPE_WEBHOOK_SECRET && origin), email: !!(env.RESEND_API_KEY && env.MAIL_FROM), push: pushReady, antiSpam: !!(env.TURNSTILE_SECRET_KEY && env.TURNSTILE_SITE_KEY), turnstileSiteKey: env.TURNSTILE_SITE_KEY || null, vapidPublicKey: pushReady ? env.VAPID_PUBLIC_KEY : null, publicOrigin: origin || null });
-  async function verifyChallenge(token) {
+  const status = () => ({ internet: !!origin, bookingPath, protectedContacts: !!encryptionKey, payments: !!(stripe && env.STRIPE_WEBHOOK_SECRET && origin), paymentsMode: /^(?:sk|rk)_live_/.test(env.STRIPE_SECRET_KEY || '') ? 'live' : 'test', subscriptions: !!(stripe && env.STRIPE_PRICE_ID && env.STRIPE_WEBHOOK_SECRET && origin), email: !!(env.RESEND_API_KEY && env.MAIL_FROM), push: pushReady, antiSpam: !!(env.TURNSTILE_SECRET_KEY && env.TURNSTILE_SITE_KEY), turnstileSiteKey: env.TURNSTILE_SITE_KEY || null, vapidPublicKey: pushReady ? env.VAPID_PUBLIC_KEY : null, publicOrigin: origin || null });
+  async function verifyChallenge(token, action = 'booking') {
     if (!origin) return;
     if (!status().antiSpam || typeof token !== 'string' || !token || token.length > 2048) throw new Error('Completa la verificación de la reserva.');
     const response = await (clients.fetch || fetch)('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token }), signal: AbortSignal.timeout(10000) });
     const verification = await response.json();
-    if (!response.ok || !verification.success || verification.hostname !== new URL(origin).hostname || verification.action !== 'booking') throw new Error('La verificación de la reserva terminó. Vuelve a intentarlo.');
+    if (!response.ok || !verification.success || verification.hostname !== new URL(origin).hostname || verification.action !== action) throw new Error('La verificación terminó. Vuelve a intentarlo.');
   }
   const protect = (value, purpose) => {
     if (!encryptionKey) throw new Error('Falta configurar la protección de las integraciones del servidor.');
@@ -30,7 +31,7 @@ export function createIntegrations(env = process.env, clients = {}) {
   };
   async function checkout(reservation, token) {
     if (!status().payments) throw new Error('Los pagos en línea todavía no están conectados.');
-    const session = await stripe.checkout.sessions.create({ mode: 'payment', client_reference_id: reservation.id, line_items: [{ price_data: { currency: 'mxn', unit_amount: reservation.deposit_cents, product_data: { name: 'Anticipo · ' + reservation.service_name } }, quantity: 1 }], metadata: { azoraReservation: reservation.id }, success_url: origin + '/reservar#reserva=' + reservation.id + '&clave=' + token + '&pago=pendiente', cancel_url: origin + '/reservar#reserva=' + reservation.id + '&clave=' + token }, { idempotencyKey: 'azora-reservation-' + reservation.id });
+    const session = await stripe.checkout.sessions.create({ mode: 'payment', client_reference_id: reservation.id, line_items: [{ price_data: { currency: 'mxn', unit_amount: reservation.deposit_cents, product_data: { name: 'Anticipo · ' + reservation.service_name } }, quantity: 1 }], metadata: { azoraReservation: reservation.id }, success_url: origin + bookingPath + '#reserva=' + reservation.id + '&clave=' + token + '&pago=pendiente', cancel_url: origin + bookingPath + '#reserva=' + reservation.id + '&clave=' + token }, { idempotencyKey: 'azora-reservation-' + reservation.id });
     return { id: session.id, url: session.url };
   }
   async function subscribe(account) {
