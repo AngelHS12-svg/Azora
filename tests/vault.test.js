@@ -1,8 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { createVault, unlockVault, seal, unseal, validateVault, fromBase64 } from '../vault.js';
+import { createVault, unlockVault, unlockDeviceVault, deriveVaultKey, base64, seal, unseal, validateVault, fromBase64 } from '../vault.js';
 import { createAuthentication, passwordValid } from '../auth-server.js';
+
+test('biometría: importa una clave no exportable y rechaza material alterado o de otra cuenta', async () => {
+  const password = 'Frase ficticia para comprobar la clave nativa';
+  const vault = await createVault(password);
+  const wrapping = await deriveVaultKey(password, vault.config);
+  const encoded = await unseal(vault.config.wrappedKey, wrapping, vault.config.id, 'key-password');
+  const nativeKey = await unlockDeviceVault(encoded, vault.config);
+  assert.equal(nativeKey.extractable, false);
+  const protectedRecord = await seal({ clinical: 'Ejemplo ficticio' }, vault.key, vault.config.id, 'server-data');
+  assert.deepEqual(await unseal(protectedRecord, nativeKey, vault.config.id, 'server-data'), { clinical: 'Ejemplo ficticio' });
+  await assert.rejects(crypto.subtle.exportKey('raw', nativeKey));
+  const altered = fromBase64(encoded); altered[0] ^= 1;
+  await assert.rejects(unlockDeviceVault(base64(altered), vault.config));
+  await assert.rejects(unlockDeviceVault(base64(new Uint8Array(16)), vault.config));
+  const other = await createVault(password);
+  await assert.rejects(unlockDeviceVault(encoded, other.config));
+});
 
 test('cifrado: contraseña correcta, nonces distintos, integridad y separación de contexto', async () => {
   const password = ['Ejemplo', 'de', 'frase', 'privada', 'local'].join(' ');

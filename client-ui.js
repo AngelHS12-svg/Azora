@@ -1,5 +1,6 @@
 import { accountInfo, securityRequest, isUnlocked } from './auth-client.js';
 import { renderSecurityCenter, bindSecurityCenter } from './security-ui.js';
+import { isAndroidLocal } from './device.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = value => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(value / 100);
@@ -13,7 +14,7 @@ export function startClientPortal() {
   document.querySelector('#practice-label').textContent = accountInfo().name;
   desktop.innerHTML = '<a href="#mis-citas" data-client-page="mis-citas">Mis citas</a><a href="#buscar-consulta" data-client-page="buscar-consulta">Reservar</a><a href="#mi-cuenta" data-client-page="mi-cuenta">Mi cuenta</a>';
   mobile.innerHTML = '<button type="button" data-client-page="mis-citas">Mis citas</button><button type="button" data-client-page="buscar-consulta">Reservar</button><button type="button" data-client-page="mi-cuenta">Mi cuenta</button>';
-  const setConnection = () => { document.querySelector('#sync-copy').textContent = navigator.onLine ? 'Cuenta de cliente' : 'Sin conexión'; };
+  const setConnection = () => { document.querySelector('#sync-copy').textContent = isAndroidLocal ? 'Cuenta local de cliente' : navigator.onLine ? 'Cuenta de cliente' : 'Sin conexión'; };
   async function render(target) {
     if (!isUnlocked()) return;
     const version = ++generation;
@@ -35,6 +36,10 @@ export function startClientPortal() {
       return;
     }
     const booking = page === 'buscar-consulta';
+    if (isAndroidLocal) {
+      main.innerHTML = '<div class="page client-page"><div class="page-heading"><div><p class="overline">EDICIÓN ANDROID LOCAL</p><h1>Tu cuenta en este teléfono</h1><p class="heading-copy">El registro y la protección de tu cuenta ya están disponibles.</p></div></div><section class="panel client-empty"><h2>Las reservas entre dispositivos requieren la versión en Internet</h2><p>Esta APK no se conecta a las consultas de otros teléfonos. Para probar agenda, pacientes, expedientes y cobros, cierra esta sesión y registra una cuenta de empresa en este teléfono.</p><a class="btn" href="#mi-cuenta" data-client-page="mi-cuenta">Protección de mi cuenta</a></section></div>';
+      return;
+    }
     const title = booking ? 'Encuentra tu próxima consulta' : 'Mis citas';
     document.title = 'Azora · ' + (booking ? 'Reservar' : title);
     main.innerHTML = '<div class="page client-page"><div class="page-heading"><div><p class="overline">TU ESPACIO EN AZORA</p><h1>' + title + '</h1><p class="heading-copy">' + (booking ? 'Elige una consulta que haya publicado su disponibilidad.' : 'Reservas realizadas mientras usas tu cuenta. Los expedientes permanecen en la consulta.') + '</p></div>' + (!booking ? '<a class="btn primary" href="#buscar-consulta" data-client-page="buscar-consulta">Reservar una consulta</a>' : '') + '</div>' + (booking ? '<label class="client-search">Buscar consulta<input id="client-company-search" type="search" placeholder="Nombre de la consulta" autocomplete="off"></label>' : '') + '<div id="client-results" aria-live="polite">Consultando ' + (booking ? 'consultas disponibles' : 'tus reservas') + '…</div></div>';

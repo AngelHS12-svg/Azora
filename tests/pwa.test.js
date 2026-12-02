@@ -10,7 +10,8 @@ test('PWA: el primer precaché abre la versión del documento sin red y excluye 
     async match(value) { const url = new URL(typeof value === 'string' ? value : value.url, origin); return entries.get(url.href)?.clone(); },
   };
   const self = { location: { href: origin + 'sw.js', origin: new URL(origin).origin }, skipWaiting: async () => {}, clients: { claim: async () => {} }, addEventListener: (type, callback) => handlers.set(type, callback) };
-  const context = vm.createContext({ self, URL, Response, caches: { open: async () => cache }, fetch: async () => { throw new Error('Sin red'); } });
+  const imports=new Map(await Promise.all(['state-transport.js','sync-queue.js'].map(async file=>['./'+file,await readFile(new URL('../'+file,import.meta.url),'utf8')])));
+  const context = vm.createContext({ self, URL, Response, caches: { open: async () => cache }, importScripts:(...files)=>files.forEach(file=>vm.runInContext(imports.get(file),context)), fetch: async () => { throw new Error('Sin red'); } });
   vm.runInContext(await readFile(new URL('../sw.js', import.meta.url), 'utf8'), context);
   let installed; handlers.get('install')({ waitUntil(value) { installed = value; } }); await installed;
   const html = await (await cache.match('./index.html')).text();

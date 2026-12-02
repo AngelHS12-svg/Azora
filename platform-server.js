@@ -1,3 +1,5 @@
+import { resolveListenHost } from './hosting-config.js';
+import { servePublicPage } from './public-pages.js';
 import http from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -9,17 +11,20 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.AZORA_DATA_DIR || process.env.RONDA_DATA_DIR || path.join(root, 'data');
 const port = Number(process.env.PORT || 4187);
 const publicOrigin = process.env.PUBLIC_ORIGIN?.replace(/\/$/, '') || '';
-const listenHost = process.env.AZORA_BIND_HOST || (publicOrigin ? '0.0.0.0' : '127.0.0.1');
-if (!['127.0.0.1', '0.0.0.0'].includes(listenHost) || (!publicOrigin && listenHost !== '127.0.0.1')) throw new Error('El acceso de red requiere PUBLIC_ORIGIN HTTPS y la configuración de instalación.');
+const listenHost = resolveListenHost(process.env, publicOrigin);
 if (publicOrigin) { const configured = new URL(publicOrigin); if (configured.protocol !== 'https:' || configured.username || configured.password || configured.pathname !== '/' || configured.search || configured.hash) throw new Error('PUBLIC_ORIGIN debe ser un origen HTTPS sin rutas ni credenciales.'); if (!process.env.AZORA_SETUP_TOKEN || process.env.AZORA_SETUP_TOKEN.length < 32) throw new Error('Configura AZORA_SETUP_TOKEN con al menos 32 caracteres antes de exponer el servidor.'); }
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT debe ser un puerto entre 0 y 65535.');
 await mkdir(dataDir, { recursive: true });
 const platform = createPlatform({ directory: dataDir, env: { ...process.env, PUBLIC_ORIGIN: publicOrigin }, cookieName: () => publicOrigin ? '__Host-azora_session' : 'azora_session_' + (server.address()?.port || port) });
-const allowed = new Map([['/', ['index.html', 'text/html']], ['/index.html', ['index.html', 'text/html']], ['/reservar', ['reservar.html', 'text/html']], ['/reservar.html', ['reservar.html', 'text/html']], ...['access-view.js', 'client-ui.js', 'app.js', 'db.js', 'domain.js', 'workspace.js', 'vault.js', 'auth-client.js', 'security-ui.js', 'privacy-ui.js', 'online-ui.js', 'time.js', 'reservar.js'].map(f => ['/' + f, [f, 'text/javascript']]), ...['client.css', 'ronda.css', 'auth.css', 'security.css', 'reservar.css'].map(f => ['/' + f, [f, 'text/css']]), ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']], ['/sw.js', ['sw.js', 'text/javascript']], ...['icon.svg', 'icon-maskable.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'].map(f => ['/icons/' + f, ['icons/' + f, f.endsWith('.svg') ? 'image/svg+xml' : 'image/png']])]);
+const allowed = new Map([['/', ['index.html', 'text/html']], ['/index.html', ['index.html', 'text/html']], ['/reservar', ['reservar.html', 'text/html']], ['/reservar.html', ['reservar.html', 'text/html']], ...['biometric-flow.js', 'device.js', 'access-view.js', 'client-ui.js', 'app.js', 'db.js', 'domain.js', 'workspace.js', 'vault.js', 'auth-client.js', 'security-ui.js', 'privacy-ui.js', 'online-ui.js', 'time.js', 'reservar.js'].map(f => ['/' + f, [f, 'text/javascript']]), ...['client.css', 'ronda.css', 'auth.css', 'security.css', 'reservar.css'].map(f => ['/' + f, [f, 'text/css']]), ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']], ['/sw.js', ['sw.js', 'text/javascript']], ...['icon.svg', 'icon-maskable.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'].map(f => ['/icons/' + f, ['icons/' + f, f.endsWith('.svg') ? 'image/svg+xml' : 'image/png']])]);
 const securityHeaders = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'", 'Cache-Control': 'no-cache' };
 if (publicOrigin) securityHeaders['Strict-Transport-Security'] = 'max-age=31536000';
 if (process.env.TURNSTILE_SITE_KEY) securityHeaders['Content-Security-Policy'] = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 const buckets = new Map();
+allowed.set('/manifest.json', ['manifest.webmanifest', 'application/manifest+json']);
+allowed.set('/guide.css', ['guide.css', 'text/css']);
+allowed.set('/state-transport.js',['state-transport.js','text/javascript']);
+allowed.set('/sync-queue.js',['sync-queue.js','text/javascript']);
 function rateLimited(req, pathname) {
   const group = pathname.startsWith('/api/auth/') ? 'auth' : ['GET', 'HEAD'].includes(req.method) ? 'read' : 'write';
   const key = req.socket.remoteAddress + ':' + group, now = Date.now();
@@ -123,6 +128,7 @@ const server = http.createServer(async (req, res) => {
         db.exec('COMMIT'); return reply(200, { revision: current.revision + 1, updatedAt: now });
       } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
     }
+    if (servePublicPage(url, req, res, securityHeaders, { remote: !!publicOrigin })) return;
     if (!['GET', 'HEAD'].includes(req.method)) return reply(405, { error: 'Método no permitido.' });
     const file = allowed.get(url.pathname);
     if (!file) return reply(404, { error: 'Recurso no encontrado.' });

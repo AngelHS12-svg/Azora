@@ -1,10 +1,11 @@
-import { accountInfo, recoveryConfigured, changeAccess, showRecoveryKey, securityRequest, requestIdentity, confirmIdentity, mfaRequest, openBackup, isUnlocked } from './auth-client.js';
+import { accountInfo, recoveryConfigured, changeAccess, showRecoveryKey, securityRequest, requestIdentity, confirmIdentity, mfaRequest, openBackup, isUnlocked, configureBiometrics } from './auth-client.js';
 import { validateData } from './domain.js';
+import { isAndroidLocal } from './device.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const date = value => value ? new Date(value).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : 'Todavía no se ha registrado';
 const bytes = value => new Intl.NumberFormat('es-MX', { maximumFractionDigits: 1 }).format((value || 0) / 1024 / 1024) + ' MiB';
-const labels = { owner_created: 'Cuenta propietaria creada', login_accepted: 'Inicio de sesión', login_rejected: 'Intento de acceso rechazado', session_closed: 'Sesión cerrada', sessions_revoked: 'Otras sesiones revocadas', identity_confirmed: 'Identidad confirmada', password_changed: 'Contraseña actualizada', recovery_started: 'Recuperación iniciada', access_recovered: 'Acceso recuperado', recovery_configured: 'Clave de recuperación actualizada', legacy_encrypted: 'Registros anteriores protegidos', external_backup_created: 'Respaldo guardado en la carpeta configurada' };
+const labels = { biometric_enabled: 'Acceso biométrico activado', biometric_disabled: 'Acceso biométrico desactivado', biometric_login: 'Acceso con biometría', owner_created: 'Cuenta propietaria creada', login_accepted: 'Inicio de sesión', login_rejected: 'Intento de acceso rechazado', session_closed: 'Sesión cerrada', sessions_revoked: 'Otras sesiones revocadas', identity_confirmed: 'Identidad confirmada', password_changed: 'Contraseña actualizada', recovery_started: 'Recuperación iniciada', access_recovered: 'Acceso recuperado', recovery_configured: 'Clave de recuperación actualizada', legacy_encrypted: 'Registros anteriores protegidos', external_backup_created: 'Respaldo guardado en la carpeta configurada' };
 const feedback = '<p class="security-feedback" role="status" hidden></p>';
 
 export function renderSecurityCenter(data) {
@@ -24,6 +25,36 @@ export function bindSecurityCenter({ exportBackup, commit, refresh }) {
   const root = document.querySelector('.security-page'); if (!root) return;
   const account = accountInfo();
   root.querySelector('.security-grid').insertAdjacentHTML('afterbegin', '<section class="panel security-card" id="mfa-card"><div class="security-card-head"><span>SEGUNDO FACTOR</span><h2>' + (account.mfaEnabled ? 'Aplicación autenticadora activada' : 'Proteger también el inicio de sesión') + '</h2></div><p>' + (account.mfaEnabled ? 'El servidor solicita un código de seis dígitos al iniciar sesión. El desbloqueo de una copia offline sigue dependiendo de su contraseña.' : 'Agrega un código temporal de una aplicación autenticadora para abrir sesiones en el servidor. El QR se genera aquí, sin enviarlo a servicios de imágenes.') + '</p><form id="mfa-form" class="security-form"><label>Contraseña actual<input name="currentPassword" type="password" autocomplete="current-password" maxlength="128" required></label>' + (account.mfaEnabled ? '<label>Código autenticador vigente<input name="totp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><label class="privacy-checkbox"><input name="acknowledge" type="checkbox" required> Quiero desactivar el segundo factor y cerrar las otras sesiones.</label>' : '') + '<button type="submit" class="btn"' + (!account.mfaAvailable || !recoveryConfigured() ? ' disabled' : '') + '>' + (account.mfaEnabled ? 'Desactivar segundo factor' : 'Configurar mi autenticador') + '</button><p class="security-feedback" role="alert" hidden></p></form>' + (!recoveryConfigured() ? '<p class="security-footnote">Configura primero tu clave de recuperación para poder recuperar acceso si pierdes el autenticador.</p>' : !account.mfaAvailable ? '<p class="security-footnote">El administrador debe completar la protección de las integraciones del servidor antes de activar este factor.</p>' : '') + '<div id="mfa-enrollment"></div></section>');
+  if (isAndroidLocal) {
+    root.querySelector('#mfa-card').hidden = true;
+    root.querySelector('.security-grid').insertAdjacentHTML('afterbegin', '<section class="panel security-card" id="biometric-card"><div class="security-card-head"><span>ACCESO EN ESTE TELÉFONO</span><h2>Entrar con huella o biometría</h2></div><p>Android comprueba tu identidad y protege la clave que abre tus registros. Azora no guarda tu huella ni tu contraseña. Cualquier biometría fuerte registrada en este teléfono puede autorizar el acceso.</p><p id="biometric-state" role="status">Comprobando la disponibilidad…</p><form id="biometric-form" class="security-form"><label>Contraseña de esta cuenta<input name="currentPassword" type="password" autocomplete="current-password" maxlength="128" required></label><button class="btn primary" type="submit" disabled>Activar acceso biométrico</button><p class="security-feedback" role="status" hidden></p></form><p class="security-footnote">Es opcional y solo se activa para esta cuenta en este teléfono. Al cambiar o recuperar la contraseña deberás activarlo de nuevo. Conserva tu clave de recuperación.</p></section>');
+    const card = root.querySelector('#biometric-card'), form = card.querySelector('form'), button = form.querySelector('button');
+    let enabled = false;
+    const reload = async () => {
+      const result = await securityRequest('/api/device/biometric/status');
+      if (!root.isConnected || !isUnlocked()) return;
+      enabled = result.enabled;
+      card.querySelector('#biometric-state').textContent = enabled ? 'Acceso biométrico activado para esta cuenta.' : result.available ? 'Listo para activar con el diálogo seguro de Android.' : result.reason;
+      button.textContent = enabled ? 'Desactivar acceso biométrico' : 'Activar acceso biométrico';
+      button.disabled = !enabled && !result.available;
+      form.hidden = !enabled && !result.available;
+    };
+    form.addEventListener('submit', async event => {
+      event.preventDefault(); event.stopPropagation(); if (button.disabled) return;
+      button.disabled = true; const feedback = form.querySelector('.security-feedback'); feedback.hidden = true;
+      const activating = !enabled;
+      try {
+        await configureBiometrics(activating, form.elements.currentPassword.value); form.reset();
+        await reload(); feedback.hidden = false; feedback.textContent = activating ? 'Acceso activado. Al bloquear o volver a abrir Azora podrás entrar con tu biometría.' : 'Acceso desactivado. Continúa usando tu contraseña.';
+      } catch (error) { form.reset(); if (error.name !== 'AbortError') { feedback.hidden = false; feedback.textContent = error.message; } await reload().catch(() => {}); }
+    });
+    void reload().catch(error => { if (root.isConnected) card.querySelector('#biometric-state').textContent = error.message; });
+    root.querySelector('.security-summary>div:first-child span').textContent = 'Almacenamiento privado de este teléfono';
+    root.querySelector('#external-backup-status')?.closest('section').setAttribute('hidden', '');
+    for (const card of root.querySelectorAll('.security-card')) {
+      if (card.querySelector('h2')?.textContent === 'Guardar y comprobar un respaldo') card.querySelector('p').textContent = 'Guarda una copia cifrada fuera de este teléfono. Android te permite elegir la ubicación. Comprobar un archivo no reemplaza tus registros.';
+    }
+  }
   const show = (element, message, failure = false) => { const box = element.closest('.security-card').querySelector('.security-feedback'); box.hidden = false; box.textContent = message; box.classList.toggle('failure', failure); };
   root.querySelector('#mfa-form').addEventListener('submit', async event => {
     event.preventDefault(); event.stopPropagation(); const form = event.currentTarget, button = form.querySelector('[type=submit]'); if (button.disabled) return; button.disabled = true;

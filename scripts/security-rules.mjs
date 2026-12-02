@@ -1,10 +1,13 @@
 export function privatePath(file) {
   const path = file.replaceAll('\\', '/');
   return /(^|\/)(data|backups|exports|downloads|secrets|\.aws|\.codex|\.agents|node_modules)(\/|$)/i.test(path)
+    || /(^|\/)(\.vercel|\.supabase)(\/|$)/i.test(path)
+    || /(^|\/)supabase\/(\.temp|\.branches)(\/|$)/i.test(path)
     || /(^|\/)id_(rsa|dsa|ecdsa|ed25519)$/i.test(path)
     || /\.env$/i.test(path)
     || /(^|\/)\.env(?:\..*)?$/i.test(path) && !path.endsWith('.env.example')
-    || /\.(sqlite(?:3)?(?:-.*)?|db(?:-.*)?|pem|key|p12|pfx|jks|keystore|zip|7z|docx)$/i.test(path)
+    || /\.(sqlite(?:3)?(?:-.*)?|db(?:-.*)?|pem|key|p12|pfx|jks|keystore|apk|aab|idsig|zip|7z|docx)$/i.test(path)
+    || /(^|\/)android-local\/(build|\.qa)(\/|$)/i.test(path)
     || /(^|\/)(?:.*credentials.*|.*service-account.*)\.json$/i.test(path)
     || /(^|\/)(?:azora-respaldo-.*\.json|azora-movimientos-.*\.csv|azora-(?:comprobante|expediente|reserva|clave-recuperacion).*\.txt|(?:azora|ronda)-.*\.jpg)$/i.test(path);
 }
@@ -20,6 +23,12 @@ export function secretKinds(text) {
     ['Secreto de webhook', /\bwhsec_[A-Za-z0-9]{16,}/],
     ['Clave de Resend', /\bre_[A-Za-z0-9]{24,}/],
     ['Clave de recuperación de Azora', /\bAZR-(?:[A-F0-9]{8}-){7}[A-F0-9]{8}\b/],
+    ['Clave secreta de Supabase', /\bsb_secret_[A-Za-z0-9_-]{20,}/],
+    ['Token de administración de Supabase', /\bsbp_[A-Za-z0-9_-]{20,}/],
   ];
-  return rules.filter(([, pattern]) => pattern.test(text)).map(([name]) => name);
+  const detected = rules.filter(([, pattern]) => pattern.test(text)).map(([name]) => name);
+  for (const match of text.matchAll(/\beyJ[A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+/g)) {
+    try { if (JSON.parse(Buffer.from(match[1], 'base64url').toString('utf8')).role === 'service_role') detected.push('Clave service_role de Supabase'); } catch { /* No es un JWT decodificable. */ }
+  }
+  return [...new Set(detected)];
 }

@@ -40,3 +40,14 @@ comprobante-azora.txt
 azora-movimientos*.csv
 azora-respaldo-*.json
 tests
+android-local
+*.apk
+*.aab
+*.idsig
+.gradle
+.vercel
+.supabase
+supabase/.temp
+supabase/.branches
+/dist
+/prod-ca-2021.crt

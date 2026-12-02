@@ -1,6 +1,16 @@
-const CACHE = 'ronda-app-v18';
-const SHELL = ['./', './index.html', './ronda.css?v=18', './auth.css?v=18', './security.css?v=18', './client.css?v=18', './app.js?v=18', './db.js', './domain.js', './workspace.js', './vault.js', './auth-client.js', './access-view.js', './client-ui.js', './security-ui.js', './privacy-ui.js', './online-ui.js', './time.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-maskable.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
+importScripts('./state-transport.js','./sync-queue.js');
+const CACHE = 'ronda-app-v23';
+const SHELL = ['./', './index.html', './ronda.css?v=21', './auth.css?v=21', './security.css?v=21', './client.css?v=21', './app.js?v=21', './biometric-flow.js', './device.js', './db.js', './domain.js', './workspace.js', './vault.js', './auth-client.js', './access-view.js', './client-ui.js', './security-ui.js', './privacy-ui.js', './online-ui.js', './time.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-maskable.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 const PUBLIC_ASSETS = new Set(SHELL.map(resource => new URL(resource, self.location.href).pathname));
+// La guía SSR se conserva después de consultarla; no contiene datos de cuentas.
+PUBLIC_ASSETS.add(new URL('./guia', self.location.href).pathname);
+PUBLIC_ASSETS.add(new URL('./guide.css', self.location.href).pathname);
+SHELL.push('./state-transport.js','./sync-queue.js');
+PUBLIC_ASSETS.add(new URL('./state-transport.js',self.location.href).pathname);
+PUBLIC_ASSETS.add(new URL('./sync-queue.js',self.location.href).pathname);
+self.addEventListener('sync',event=>{
+  if(event.tag==='azora-outbox')event.waitUntil(globalThis.AzoraSyncQueue.flush({notify:message=>{void self.clients.matchAll({type:'window',includeUncontrolled:true}).then(windows=>windows.forEach(window=>window.postMessage(message)));}}));
+});
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('ronda-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', event => {

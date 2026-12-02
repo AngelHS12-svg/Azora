@@ -1,7 +1,11 @@
-import { createVault, unlockVault, rewrapVault, seal, unseal, SEALED_FORMAT } from './vault.js';
+import { createVault, unlockVault, unlockDeviceVault, rewrapVault, seal, unseal, SEALED_FORMAT } from './vault.js';
 import { configureEncryption, protectLocalRecords, readAccount, saveAccount } from './db.js';
 import { validateData } from './domain.js';
 import { decoratePlatformAccess } from './access-view.js';
+import { isAndroidLocal, backendAvailable, configureDeviceExport, downloadFile } from './device.js';
+import { createBiometricAutoPrompt } from './biometric-flow.js';
+import './state-transport.js';
+import './sync-queue.js';
 
 let account = null, key = null, csrf = '', onlineSession = false, onUnlock, onLock, busy = false, locking = false;
 let lastActivity = Date.now(), hiddenAt = 0;
@@ -9,16 +13,28 @@ let accessGeneration = 0;
 let freshUntil = 0;
 let accessViewGeneration = 0, registrationChallenge = '', mfaRequested = false, accessEmailHint = '';
 let cancelRecoveryPresentation = null, identityPrompt = null;
+let automaticBiometricOpening = isAndroidLocal;
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('azora-access') : null;
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const isUnlocked = () => !!key;
 export const accountInfo = () => account && { id: account.id, name: account.name, email: account.email, mfaEnabled: !!account.mfaEnabled, mfaAvailable: !!account.mfaAvailable, remote: !!account.remote, role: account.role || 'business', businessName: account.businessName || '', companySlug: account.companySlug || null };
 export const hasServerSession = () => onlineSession;
+export async function stageBackgroundSync(snapshot) {
+  if(!key||!account?.cloud||account.role!=='business'||!snapshot.dirty)return;
+  const context={key,id:account.id,generation:accessGeneration};
+  const body={revision:snapshot.revision,data:await seal(snapshot.data,context.key,context.id,'server-data'),availability:snapshot.data.appointments.map(({id,date,time,duration,status})=>({id,date,time,duration,status})),reminderMinutes:snapshot.data.settings.reminderMinutes,timeZone:snapshot.data.settings.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone||'America/Mexico_City'};
+  if(!key||context.generation!==accessGeneration)return;
+  await globalThis.AzoraSyncQueue.put({accountId:context.id,generation:snapshot.generation,body});
+  await globalThis.AzoraSyncQueue.schedule().catch(()=>false);
+}
+export async function backgroundSyncReceipt() {return account?.cloud?globalThis.AzoraSyncQueue.receipt(account.id):null;}
+export async function clearBackgroundSyncReceipt(revision) {if(account?.cloud)await globalThis.AzoraSyncQueue.clearReceipt(account.id,revision);}
+export async function discardBackgroundSync() {if(account?.cloud)await globalThis.AzoraSyncQueue.remove(account.id);}
 export const recoveryConfigured = () => account?.vault.version === 2;
 export const hasRecentIdentity = () => isUnlocked() && freshUntil > Date.now();
 async function rawRequest(path, options = {}) {
-  const response = await fetch(path, { ...options, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  const response = await fetch(path, { ...options, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(isAndroidLocal ? 90000 : 15000) });
   let data;
   try { data = await response.json(); } catch { throw new Error('El servidor no respondió como Azora. No se enviaron registros.'); }
   if (!response.ok) { const error = new Error(data.error || 'No se pudo completar la solicitud.'); error.status = response.status; error.code = data.code; throw error; }
@@ -26,7 +42,7 @@ async function rawRequest(path, options = {}) {
 }
 const jsonOptions = (method, value, token = csrf) => ({ method, headers: { 'Content-Type': 'application/json', ...(token ? { 'X-CSRF-Token': token } : {}) }, body: JSON.stringify(value) });
 export async function refreshServerSession() {
-  if (!key || !navigator.onLine) return false;
+  if (!key || !backendAvailable()) return false;
   const attempt = accessGeneration;
   try {
     const session = await rawRequest('/api/auth/session');
@@ -51,14 +67,21 @@ export async function authenticatedRequest(path, options = {}) {
     }
   }
   const request = { ...options, headers: { ...options.headers, 'X-CSRF-Token': csrf }, ...(body ? { body: JSON.stringify(body) } : {}) };
+  delete request.syncGeneration;
+  const queued=account.cloud&&path==='/api/state'&&options.method==='PUT'&&body&&options.syncGeneration?{accountId:context.id,generation:options.syncGeneration,body}:null;
+  if(queued)await globalThis.AzoraSyncQueue.put(queued);
+  const send=()=>account.cloud&&path==='/api/state'&&options.method==='PUT'&&body
+    ?globalThis.AzoraStateTransport.send(body,(target,settings)=>{requireActive();return rawRequest(target,{...settings,headers:{...settings.headers,'X-CSRF-Token':csrf}});})
+    :rawRequest(path,{...request,headers:{...request.headers,'X-CSRF-Token':csrf}});
   requireActive();
   let result;
-  try { result = await rawRequest(path, request); }
+  try { result = await send(); }
   catch (error) {
-    if (error.status === 403 && await refreshServerSession()) result = await rawRequest(path, { ...request, headers: { ...request.headers, 'X-CSRF-Token': csrf } });
-    else { if (error.status === 401) void lockSpace('La sesión del servidor terminó. Vuelve a iniciar sesión.'); throw error; }
+    if (error.status === 403 && await refreshServerSession()) result = await send();
+    else { if(queued)void globalThis.AzoraSyncQueue.schedule().catch(()=>false);if (error.status === 401) void lockSpace('La sesión del servidor terminó. Vuelve a iniciar sesión.'); throw error; }
   }
   requireActive();
+  if(queued)await globalThis.AzoraSyncQueue.complete(queued,result);
   if (result.data) {
     if (result.data.format !== SEALED_FORMAT) throw new Error('El servidor devolvió una copia anterior sin protección. Vuelve a iniciar sesión para cifrarla.');
     result.data = await unseal(result.data, context.key, context.id, 'server-data');
@@ -100,9 +123,20 @@ function renderAccess(setup, serverAvailable, cached, message = '', setupTokenRe
   if (setup) $('#access-form .access-ack span').textContent = 'Guardaré la clave de recuperación que Azora mostrará después de crear la cuenta. Sin contraseña ni clave de recuperación no se pueden abrir los registros.';
   registrationChallenge = '';
   if (platform) decoratePlatformAccess({ setup, registrationOpen: platform.registrationOpen, remote, siteKey: platform.turnstileSiteKey, onChallenge: token => { registrationChallenge = token; } });
+  if (isAndroidLocal) {
+    document.querySelector('.access-connection').textContent = 'Azora en este teléfono · sin servidor externo';
+    document.querySelector('.access-context>div>p:last-child').textContent = 'Tu agenda y tus expedientes se guardan cifrados en este teléfono. Puedes trabajar sin Internet ni computadora.';
+    document.querySelector('.access-boundary').textContent = 'Edición Android local · No sincroniza con otros dispositivos';
+    document.querySelector('.access-description').textContent += ' Las cuentas se crean solo en este teléfono; no son las de tu computadora.';
+    if (setup) {
+      $('#access-form [type=submit]').insertAdjacentHTML('beforebegin', platform?.biometricHardwareAvailable
+        ? '<label class="access-ack"><input type="checkbox" name="enableBiometrics"><span>Quiero entrar con mi huella al abrir Azora. Es opcional; Android me pedirá confirmarla al crear la cuenta.</span></label>'
+        : '<p class="access-hint">Puedes crear tu cuenta con contraseña. Para activar huella, configura primero una biometría compatible en los ajustes de Android.</p>');
+    }
+  }
   if (!setup && serverAvailable) {
     $('#retry-access').insertAdjacentHTML('beforebegin', '<button class="access-retry" id="recover-access" type="button">Recuperar acceso con mi clave</button>');
-    $('#recover-access').addEventListener('click', () => renderRecovery(cached));
+    $('#recover-access').addEventListener('click', () => { if (!busy) renderRecovery(cached); });
   }
   if (message) errorMessage(message);
   $('#show-access-password').addEventListener('click', event => {
@@ -128,7 +162,7 @@ function renderAccess(setup, serverAvailable, cached, message = '', setupTokenRe
       if (serverAvailable) {
         let config;
         if (setup) { const created = await createVault(values.password); config = created.config; nextKey = created.key; recoveryCode = created.recoveryCode; }
-        session = await rawRequest('/api/auth/' + (setup ? 'register' : 'login'), jsonOptions('POST', { email: values.email, password: values.password, totp: values.totp, ...(setup ? { name: values.name, vault: config, setupToken: values.setupToken || '', ...(platform ? { role: values.role, businessName: values.businessName || '', challengeToken: registrationChallenge } : {}) } : {}) }, ''));
+        session = await rawRequest('/api/auth/' + (setup ? 'register' : 'login'), jsonOptions('POST', { email: values.email, password: values.password, totp: values.totp, ...(isAndroidLocal ? { enableBiometrics: values.enableBiometrics === 'on' } : {}), ...(setup ? { name: values.name, vault: config, setupToken: values.setupToken || '', ...(platform ? { role: values.role, businessName: values.businessName || '', challengeToken: registrationChallenge } : {}) } : {}) }, ''));
         nextAccount = session.account;
         nextKey ||= await unlockVault(values.password, nextAccount.vault);
       } else {
@@ -140,7 +174,14 @@ function renderAccess(setup, serverAvailable, cached, message = '', setupTokenRe
       channel?.postMessage('lock');
       account = nextAccount; key = nextKey; csrf = session?.csrf || ''; freshUntil = session?.freshUntil || Date.now() + 5 * 60000; onlineSession = !!session;
       configureEncryption(key, account.id, account.legacy !== false);
-      if (recoveryCode) await presentRecoveryCode(recoveryCode);
+      let biometricNotice = session?.biometricError || '';
+      if (session?.biometricOperation) {
+        const accessResult = setup ? 'Cuenta creada.' : 'Sesión iniciada.';
+        $('#auth-progress').textContent = accessResult + ' Confirma tu huella en el diálogo de Android…';
+        try { await awaitBiometric(session.biometricOperation, true); biometricNotice = 'Huella activada. Al abrir Azora se solicitará automáticamente para esta cuenta.'; }
+        catch (error) { biometricNotice = error.name === 'AbortError' ? accessResult + ' La huella quedó sin activar; puedes hacerlo después en Acceso y respaldos.' : accessResult + ' No se activó la huella: ' + error.message; }
+      }
+      if (recoveryCode) await presentRecoveryCode(recoveryCode, biometricNotice);
       if (attempt !== accessGeneration || !key) return;
       if ($('#auth-progress')) $('#auth-progress').textContent = 'Protegiendo la copia de este navegador…';
       await protectLocalRecords(); await saveAccount(account);
@@ -150,6 +191,7 @@ function renderAccess(setup, serverAvailable, cached, message = '', setupTokenRe
       if (attempt !== accessGeneration || !key) { onLock?.(); return; }
       lastActivity = Date.now(); hiddenAt = 0;
       document.body.classList.remove('is-locked'); $('#auth-screen').replaceChildren();
+      if (biometricNotice && !recoveryCode) document.querySelector('#main')?.insertAdjacentHTML('afterbegin', '<p class="access-notice" role="status">' + escape(biometricNotice) + '</p>');
     } catch (error) {
       if (attempt !== accessGeneration) return;
       if (error.code === 'MFA_REQUIRED') mfaRequested = true;
@@ -166,10 +208,19 @@ async function showAccess(message = '') {
   try { cached = await readAccount(); } catch { /* El formulario mostrará el error al guardar, sin descartar nada. */ }
   try {
     const status = await rawRequest('/api/auth/status');
+    let rememberedEmail = cached?.email || '';
+    if (isAndroidLocal && !rememberedEmail && !accessEmailHint) {
+      try { rememberedEmail = (await rawRequest('/api/device/biometric/last')).email || ''; } catch { /* Password access stays available. */ }
+    }
     if (view !== accessViewGeneration) return;
     const setup = status.platform ? location.hash === '#registro' : !status.configured;
     renderAccess(setup, true, cached, message, status.setupTokenRequired, status.requiresTotp || mfaRequested, status.remote, status.platform ? status : null);
-    if (accessEmailHint || setup) $('#access-form').elements.email.value = accessEmailHint;
+    $('#access-form').elements.email.value = setup ? accessEmailHint : accessEmailHint || rememberedEmail;
+    if (isAndroidLocal && !setup) {
+      const automatic = automaticBiometricOpening && !message && !accessEmailHint;
+      automaticBiometricOpening = false;
+      bindBiometricAccess(automatic);
+    } else automaticBiometricOpening = false;
   } catch { if (view === accessViewGeneration) renderAccess(false, false, cached, message); }
 }
 export async function lockSpace(message = 'El espacio está bloqueado.', broadcast = true) {
@@ -188,15 +239,19 @@ export async function lockSpace(message = 'El espacio está bloqueado.', broadca
 }
 export async function beginAuthentication(unlocked, locked) {
   onUnlock = unlocked; onLock = locked;
+  configureDeviceExport(securityRequest);
   await showAccess();
 }
-function presentRecoveryCode(code) {
+function presentRecoveryCode(code, notice = '') {
   return new Promise(resolve => {
     cancelRecoveryPresentation = () => { code = ''; cancelRecoveryPresentation = null; resolve(false); };
     $('#auth-screen').innerHTML = '<section class="recovery-sheet"><a class="access-brand" href="#hoy">azora.</a><p class="access-eyebrow">RECUPERACIÓN DE TU CUENTA</p><h1>Guarda esta clave fuera de Azora.</h1><p>Permite recuperar el acceso sin perder los registros si olvidas la contraseña. Quien tenga esta clave puede recuperar tu cuenta. No la envíes por chat ni la guardes junto con tus respaldos.</p><label>Clave de recuperación<textarea id="recovery-code" readonly spellcheck="false">' + escape(code) + '</textarea></label><button type="button" class="btn" id="download-recovery-code">Descargar mi clave</button><label class="access-ack"><input type="checkbox" id="saved-recovery-code"> Ya guardé mi clave en un lugar privado.</label><button type="button" class="access-submit" id="finish-recovery-code" disabled>Continuar a mi cuenta</button></section>';
-    $('#download-recovery-code').addEventListener('click', () => {
-      const url = URL.createObjectURL(new Blob(['Azora · Clave privada de recuperación\nCuenta: ' + account.email + '\n\n' + code + '\n\nGuárdala separada de tus respaldos. No la subas a GitHub.\n'], { type: 'text/plain;charset=utf-8' }));
-      const link = document.createElement('a'); link.href = url; link.download = 'azora-clave-recuperacion.txt'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    if (notice) $('#auth-screen .recovery-sheet h1').insertAdjacentHTML('afterend', '<p class="access-notice" role="status">' + escape(notice) + '</p>');
+    $('#download-recovery-code').addEventListener('click', async event => {
+      const button = event.currentTarget; button.disabled = true;
+      try { await downloadFile('azora-clave-recuperacion.txt', 'Azora · Clave privada de recuperación\nCuenta: ' + account.email + '\n\n' + code + '\n\nGuárdala separada de tus respaldos. No la subas a GitHub.\n', 'text/plain'); }
+      catch (error) { if (error.name !== 'AbortError') button.textContent = error.message; }
+      finally { if (button.isConnected) button.disabled = false; }
     });
     $('#saved-recovery-code').addEventListener('change', event => { $('#finish-recovery-code').disabled = !event.target.checked; });
     $('#finish-recovery-code').addEventListener('click', () => { $('#auth-screen').replaceChildren(); code = ''; cancelRecoveryPresentation = null; resolve(true); });
@@ -285,6 +340,83 @@ export async function securityRequest(path, body) {
   if (!key || !onlineSession) throw new Error('Esta operación necesita el servidor y una sesión activa.');
   return authenticatedRequest(path, body === undefined ? {} : jsonOptions('POST', body));
 }
+async function awaitBiometric(operation, authenticated = false) {
+  const generation = accessGeneration;
+  const deadline = Date.now() + 120000;
+  while (Date.now() < deadline) {
+    if (generation !== accessGeneration) throw new Error('El acceso cambió. Vuelve a iniciar sesión.');
+    await new Promise(resolve => setTimeout(resolve, 400));
+    const result = authenticated
+      ? await securityRequest('/api/device/biometric/result', { operation })
+      : await rawRequest('/api/device/biometric/result', jsonOptions('POST', { operation }, ''));
+    if (result.status === 'pending') continue;
+    if (result.status === 'cancelled') throw new DOMException('Comprobación cancelada.', 'AbortError');
+    if (!['ready', 'enabled'].includes(result.status)) throw new Error((result.error || 'No se pudo comprobar tu biometría. Usa tu contraseña.') + (result.code ? ' (' + result.code + ')' : ''));
+    return result;
+  }
+  throw new Error('La comprobación terminó. Vuelve a intentarlo.');
+}
+function bindBiometricAccess(automatic = false) {
+  const form = $('#access-form');
+  form.querySelector('[type=submit]').insertAdjacentHTML('beforebegin', '<button type="button" class="access-submit" id="biometric-login" hidden>Entrar con biometría</button><p class="access-hint" id="biometric-access-hint">Puedes activar tu huella después de entrar, en Acceso y respaldos.</p>');
+  const button = $('#biometric-login'), hint = $('#biometric-access-hint'); let hintVersion = 0;
+  hint.insertAdjacentHTML('afterend', '<label class="access-ack" id="biometric-enable-on-login" hidden><input type="checkbox" name="enableBiometrics"><span>Activar huella después de entrar con mi contraseña. La próxima vez se solicitará al abrir Azora.</span></label>');
+  const choice = $('#biometric-enable-on-login');
+  const automaticPrompt = createBiometricAutoPrompt(form.elements.email.value, automatic);
+  const refreshHint = async () => {
+    const version = ++hintVersion, email = form.elements.email.value.trim();
+    button.hidden = true;
+    choice.hidden = true; form.elements.enableBiometrics.checked = false;
+    if (!email || !form.elements.email.validity.valid) return;
+    try {
+      const result = await rawRequest('/api/device/biometric/hint', jsonOptions('POST', { email }, ''));
+      if (version !== hintVersion || !button.isConnected) return;
+      button.hidden = !result.enabled || !result.available;
+      choice.hidden = result.enabled || !result.available;
+      hint.textContent = result.enabled && result.available ? 'Usa la huella o biometría fuerte configurada en este teléfono, o escribe tu contraseña.' : result.reason || 'Activa tu huella en Acceso y respaldos después de entrar con tu contraseña.';
+      if (automaticPrompt({ ...result, email, visible: !document.hidden }) && !busy && !locking) button.click();
+    } catch (error) { if (button.isConnected) hint.textContent = 'No se pudo comprobar el acceso con huella. Puedes entrar con contraseña. ' + error.message; }
+  };
+  form.elements.email.addEventListener('change', refreshHint);
+  form.elements.email.addEventListener('input', () => { hintVersion++; button.hidden = true; choice.hidden = true; form.elements.enableBiometrics.checked = false; });
+  void refreshHint();
+  const visibleAgain = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', visibleAgain); if (form.isConnected) void refreshHint(); };
+  if (document.hidden && automatic) document.addEventListener('visibilitychange', visibleAgain);
+  button.addEventListener('click', async () => {
+    if (busy || locking) return;
+    const attempt = accessGeneration; busy = true; button.disabled = true;
+    form.querySelector('[type=submit]').disabled = true;
+    $('#auth-error').hidden = true; $('#auth-progress').textContent = 'Confirma el acceso en el diálogo de Android…';
+    try {
+      const started = await rawRequest('/api/device/biometric/login', jsonOptions('POST', { email: form.elements.email.value.trim() }, ''));
+      const session = await awaitBiometric(started.operation);
+      let nextKey;
+      try { nextKey = await unlockDeviceVault(session.material, session.account.vault); } finally { session.material = ''; }
+      if (attempt !== accessGeneration) return;
+      account = session.account; key = nextKey; csrf = session.csrf; onlineSession = true; freshUntil = 0;
+      channel?.postMessage('lock'); configureEncryption(key, account.id, account.legacy !== false);
+      await protectLocalRecords(); await saveAccount(account);
+      if (account.role !== 'client') await migrateServer();
+      if (attempt !== accessGeneration || !key) return;
+      await onUnlock();
+      if (attempt !== accessGeneration || !key) { onLock?.(); return; }
+      lastActivity = Date.now(); hiddenAt = 0;
+      document.body.classList.remove('is-locked'); $('#auth-screen').replaceChildren();
+    } catch (error) {
+      if (attempt !== accessGeneration) return;
+      if (key) { key = null; csrf = ''; onlineSession = false; configureEncryption(null); onLock?.(); }
+      if (error.name !== 'AbortError') errorMessage(error.message);
+    } finally {
+      busy = false;
+      if (button.isConnected) { button.disabled = false; form.querySelector('[type=submit]').disabled = false; $('#auth-progress').textContent = ''; }
+    }
+  });
+}
+export async function configureBiometrics(enable, currentPassword) {
+  if (!isAndroidLocal) throw new Error('Esta función pertenece a la aplicación Android.');
+  const result = await securityRequest('/api/device/biometric/' + (enable ? 'enable' : 'disable'), { currentPassword });
+  if (enable) await awaitBiometric(result.operation, true);
+}
 export async function mfaRequest(action, body) {
   const attempt = accessGeneration;
   const result = await securityRequest('/api/auth/mfa/' + action, body);
@@ -324,6 +456,7 @@ document.addEventListener('visibilitychange', () => {
   else if (key && hiddenAt && Date.now() - hiddenAt >= 60000) void lockSpace('Se bloqueó el espacio al volver de segundo plano.');
 });
 window.addEventListener('pageshow', event => { if (event.persisted && key) void lockSpace('Vuelve a abrir el espacio para continuar.'); });
+window.addEventListener('azora-background', () => { if (isAndroidLocal && key) void lockSpace('Confirma tu acceso al volver a Azora.'); });
 setInterval(() => { if (key && Date.now() - lastActivity >= 10 * 60000) void lockSpace('Se bloqueó el espacio por inactividad.'); }, 10000);
 channel?.addEventListener('message', event => { if (event.data === 'lock') void lockSpace('La sesión se cerró desde otra pestaña.', false); });
 window.addEventListener('hashchange', () => { if (!key && !busy && !locking && ['#acceso', '#registro'].includes(location.hash)) { if (location.hash === '#registro') { accessEmailHint = ''; mfaRequested = false; } void showAccess(); } });

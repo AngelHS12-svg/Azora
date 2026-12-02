@@ -6,6 +6,8 @@ import { renderSecurityCenter, bindSecurityCenter } from './security-ui.js';
 import { renderPrivacy, bindPrivacy } from './privacy-ui.js';
 import { renderOnlineCenter, bindOnlineCenter } from './online-ui.js';
 import { startClientPortal } from './client-ui.js';
+import { isAndroidLocal, backendAvailable, downloadFile } from './device.js';
+import { stageBackgroundSync, backgroundSyncReceipt, clearBackgroundSyncReceipt, discardBackgroundSync } from './auth-client.js';
 
 const $ = selector => document.querySelector(selector);
 const main = $('#main'), editor = $('#editor');
@@ -55,22 +57,27 @@ function toast(message) {
 }
 function syncStatus() {
   if (accountInfo()?.role === 'client') return;
-  const copy = !hasServerSession() && isUnlocked() ? 'Copia local desbloqueada' : conflict ? 'Revisar cambios entre equipos' : !navigator.onLine ? (state?.dirty ? 'Sin conexión · cambios locales' : 'Sin conexión · datos locales') : syncBusy ? 'Actualizando copia local…' : syncError ? 'Guardado aquí · copia pendiente' : state?.dirty ? 'Cambios por respaldar' : state?.syncedAt ? 'Copia local al día' : 'Guardado local disponible';
+  const copy = !hasServerSession() && isUnlocked() ? 'Copia local desbloqueada' : conflict ? 'Revisar cambios entre equipos' : !backendAvailable() ? (state?.dirty ? 'Sin conexión · cambios locales' : 'Sin conexión · datos locales') : syncBusy ? 'Actualizando copia local…' : syncError ? 'Guardado aquí · copia pendiente' : state?.dirty ? 'Cambios por respaldar' : state?.syncedAt ? (isAndroidLocal ? 'Guardado en este teléfono' : 'Copia local al día') : 'Guardado local disponible';
   $('#sync-copy').textContent = copy;
   if ($('#settings-sync-copy')) $('#settings-sync-copy').textContent = copy;
   if ($('#settings-sync-time')) $('#settings-sync-time').textContent = state?.syncedAt ? 'Último respaldo: ' + datetime(state.syncedAt) : 'Todavía no hay un respaldo confirmado.';
-  $('#sync-light').className = 'sync-light' + (conflict ? ' error' : state?.dirty || syncError || !navigator.onLine ? ' pending' : '');
+  $('#sync-light').className = 'sync-light' + (conflict ? ' error' : state?.dirty || syncError || !backendAvailable() ? ' pending' : '');
 }
 const request = authenticatedRequest;
 
 async function sync() {
-  if (syncBusy || conflict || !state || !isUnlocked() || !navigator.onLine) { syncStatus(); return; }
+  if (syncBusy || conflict || !state || !isUnlocked() || !backendAvailable()) { syncStatus(); return; }
   syncBusy = true; syncError = ''; syncStatus();
   try {
     if (!hasServerSession() && !(await refreshServerSession())) return;
     await withServerLock(async () => {
     const saved = await readWorkspace();
     if (saved) state = saved;
+    const receipt=await backgroundSyncReceipt();
+    if(receipt&&(receipt.revision>state.revision||(receipt.revision===state.revision&&receipt.generation===state.generation&&state.dirty))) {
+      await withWorkspaceLock(async()=>{const latest=await readWorkspace()||state;if(receipt.revision>=latest.revision){state=acknowledgeBackup(latest,receipt.generation,receipt);await saveWorkspace(state);channel?.postMessage('changed');}});
+      await clearBackgroundSyncReceipt(receipt.revision);
+    }
     if (!state.dirty) {
       const generation = state.generation;
       const remote = await request('/api/state');
@@ -89,7 +96,7 @@ async function sync() {
       });
     } else {
       const generation = state.generation;
-      const result = await request('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: state.revision, data: state.data }) });
+      const result = await request('/api/state', { method: 'PUT', syncGeneration:generation, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: state.revision, data: state.data }) });
       await withWorkspaceLock(async () => {
         const latest = await readWorkspace();
         if (latest) state = latest;
@@ -121,6 +128,7 @@ async function commit(mutator, message, expectedGeneration = state.generation, r
     });
     if (recovery) await saveRecovery(current);
     await saveWorkspace(nextState);
+    await stageBackgroundSync(nextState).catch(()=>{syncError='Tu copia local se guardó. Mantén Azora abierta con conexión para enviar sus cambios.';});
     if (!isUnlocked()) return;
     state = nextState;
     channel?.postMessage('changed'); syncStatus(); render(); if (message) toast(message);
@@ -227,9 +235,21 @@ function render() {
   main.innerHTML = section === 'servicios' ? renderOnlineCenter() : section === 'proteccion' ? renderSecurityCenter(data()) : section === 'privacidad' ? renderPrivacy(data()) : section === 'hoy' ? renderToday() : section === 'agenda' ? renderAgenda() : section === 'personas' ? (recordPatient ? renderRecord() : renderPatients()) : section === 'cobros' ? renderPayments() : renderSettings();
   if (section === 'proteccion') bindSecurityCenter({ exportBackup, commit, refresh: render });
   if (section === 'privacidad') bindPrivacy({ commit });
-  if (section === 'servicios') bindOnlineCenter({ getData: data, commit, prepareForm, generation: () => state?.generation });
+  if (section === 'servicios' && !isAndroidLocal) bindOnlineCenter({ getData: data, commit, prepareForm, generation: () => state?.generation });
   if (section === 'ajustes') main.querySelector('.settings-grid').insertAdjacentHTML('afterbegin', '<section class="panel settings-card"><h2>Reservas y servicios conectados</h2><p>Revisa las reservas recibidas, publica disponibilidad y administra los avisos y pagos del proveedor.</p><a href="#servicios" data-section="servicios" class="btn primary">Abrir reservas y servicios</a></section>');
   if (section === 'hoy') main.querySelector('.page-heading>div')?.insertAdjacentHTML('beforeend', '<a href="#servicios" data-section="servicios" class="inbox-link">Revisar reservas recibidas</a>');
+  if (isAndroidLocal) {
+    main.querySelector('.inbox-link')?.remove();
+    if (section === 'ajustes') {
+      for (const card of main.querySelectorAll('.settings-card')) {
+        const title = card.querySelector('h2')?.textContent;
+        if (title === 'Acerca de esta versión') card.innerHTML = '<h2>Azora 1.5.4 · Android local</h2><p>Agenda, pacientes, expedientes y cobros manuales en este teléfono. No requiere computadora ni Internet.</p><p>Los datos no se comparten con otros dispositivos. Las reservas públicas, pagos con tarjeta, correos y avisos con la app cerrada requieren la futura conexión por Internet.</p><p>Antes de desinstalar o borrar los datos, guarda un respaldo cifrado y tu clave de recuperación por separado.</p>';
+        if (title === 'Datos y respaldo') card.querySelector('p').textContent = 'Tus registros se cifran y se guardan dentro de esta aplicación. La copia SQLite está en el mismo teléfono: descarga un respaldo cifrado para conservar otra copia fuera de él.';
+        if (title === 'Recordatorios de citas') card.hidden = true;
+        if (title === 'Reservas y servicios conectados') { card.querySelector('h2').textContent = 'Funciones que requieren Internet'; card.querySelector('p').textContent = 'Consulta el alcance de esta edición local y las conexiones pendientes.'; card.querySelector('a').textContent = 'Ver alcance de esta edición'; }
+      }
+    }
+  }
   main.querySelectorAll('form').forEach(form => { form.dataset.generation = state.generation; prepareForm(form); });
   $('#practice-label').title = data().settings.practice;
   main.querySelectorAll('table').forEach(table => table.querySelectorAll('th').forEach((th, index) => { table.querySelectorAll('tbody tr').forEach(row=>{if(row.children[index])row.children[index].dataset.label=th.textContent;}); if (/MXN|Importe|Costo|Recibido|Saldo/.test(th.textContent)) { th.classList.add('numeric'); table.querySelectorAll('tbody tr').forEach(row => row.children[index]?.classList.add('numeric')); } }));
@@ -366,10 +386,7 @@ function validateForm(form) {
   return errors.length===0;
 }
 
-function download(name, content, type = 'application/json') {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
+const download = downloadFile;
 async function exportBackup(chooseLocation = false) {
   if (!(await requestIdentity('Confirma tu acceso para descargar una copia cifrada de todos los registros.'))) return;
   const file = await encryptedBackup({ format: 'ronda-backup', exportedAt: new Date().toISOString(), data: data() });
@@ -377,7 +394,7 @@ async function exportBackup(chooseLocation = false) {
   if (chooseLocation && typeof window.showSaveFilePicker === 'function') {
     const handle = await window.showSaveFilePicker({ suggestedName: filename, types: [{ description: 'Respaldo cifrado de Azora', accept: { 'application/json': ['.json'] } }] });
     const writable = await handle.createWritable(); await writable.write(content); await writable.close();
-  } else download(filename, content);
+  } else await download(filename, content);
   await commit(d => { d.backupChecks = { ...(d.backupChecks || {}), exportedAt: new Date().toISOString() }; }, 'Respaldo cifrado exportado.');
 }
 async function restore(next, expectedGeneration = state.generation) {
@@ -422,7 +439,7 @@ document.addEventListener('click', async event => {
       const p = patient(id); if (!p) throw new Error('La ficha ya no está disponible.');
       if (!(await askConfirmation('Preparar copia de ' + esc(p.name), 'El archivo contendrá información personal y notas de atención sin cifrar. Revisa la identidad del destinatario y entrégalo por un medio privado.', 'Descargar copia del expediente'))) return;
       const notes = data().notes.filter(n => n.patientId === id).map(n => [datetime(n.createdAt) + (n.amendsId ? ' · Enmienda' : ''), n.author || 'Autor no registrado en la versión anterior', n.reason ? 'Motivo: ' + n.reason : '', n.content, n.plan].filter(Boolean).join('\n')).join('\n\n');
-      download('azora-expediente-' + id.slice(0, 8) + '.txt', [data().settings.practice, 'Copia del expediente · ' + new Date().toLocaleString('es-MX'), p.name, p.phone, p.email, 'Antecedentes: ' + p.background, 'Alertas: ' + p.allergies, '', notes].join('\n'), 'text/plain;charset=utf-8');
+      await download('azora-expediente-' + id.slice(0, 8) + '.txt', [data().settings.practice, 'Copia del expediente · ' + new Date().toLocaleString('es-MX'), p.name, p.phone, p.email, 'Antecedentes: ' + p.background, 'Alertas: ' + p.allergies, '', notes].join('\n'), 'text/plain;charset=utf-8');
       await commit(() => {}, 'Copia individual del expediente exportada.'); return;
     }
     if (action === 'payment') return paymentDialog(id);
@@ -441,9 +458,9 @@ document.addEventListener('click', async event => {
     }
     if (action === 'share-receipt' || action === 'download-receipt') {
       const text = receiptText(data().payments.find(p => p.id === id));
-      if (action === 'download-receipt') download('azora-comprobante-' + id.slice(0, 8) + '.txt', text, 'text/plain;charset=utf-8');
+      if (action === 'download-receipt') await download('azora-comprobante-' + id.slice(0, 8) + '.txt', text, 'text/plain;charset=utf-8');
       else if (navigator.share) { try { await navigator.share({ title: 'Comprobante Azora', text }); } catch (error) { if (error.name !== 'AbortError') throw error; } }
-      else { try { await navigator.clipboard.writeText(text); toast('Comprobante copiado. Puedes pegarlo en WhatsApp.'); } catch { download('comprobante-azora.txt', text, 'text/plain'); toast('Descargamos el comprobante para compartirlo.'); } }
+      else { try { await navigator.clipboard.writeText(text); toast('Comprobante copiado. Puedes pegarlo en WhatsApp.'); } catch { await download('comprobante-azora.txt', text, 'text/plain'); toast('Comprobante guardado para compartirlo.'); } }
       return;
     }
     if (action === 'load-sample') {
@@ -463,12 +480,17 @@ document.addEventListener('click', async event => {
       const remote = await request('/api/state'); if (!remote.data) throw new Error('No hay información en el servidor.');
       validateData(remote.data);
       if (!(await askConfirmation('Cargar la copia del servidor', 'Se usará la versión respaldada en el servidor de tu consulta. La versión actual del navegador quedará como copia de recuperación.', 'Cargar copia del servidor'))) return;
+      await withServerLock(async()=>{
+      const currentRemote=await request('/api/state');if(!currentRemote.data)throw new Error('No hay información en el servidor.');
+      validateData(currentRemote.data);
       await withWorkspaceLock(async () => {
         const latest = await readWorkspace() || state;
         if (latest.generation !== actionGeneration) throw new Error('Los datos cambiaron mientras confirmabas. Revisa la versión actual antes de reemplazarla.');
         await saveRecovery(latest);
-        const next = { ...latest, data: remote.data, revision: remote.revision, syncedAt: remote.updatedAt, dirty: false, generation: uid() };
+        const next = { ...latest, data: currentRemote.data, revision: currentRemote.revision, syncedAt: currentRemote.updatedAt, dirty: false, generation: uid() };
         await saveWorkspace(next); state = next;
+        await discardBackgroundSync();
+      });
       });
       conflict = false; syncError = ''; channel?.postMessage('changed'); render(); toast('Versión del servidor cargada.'); return;
     }
@@ -482,7 +504,7 @@ document.addEventListener('click', async event => {
       // csvCell también neutraliza fórmulas precedidas por espacios o tabuladores.
       const rows = [['Folio', 'Fecha', 'Paciente', 'Servicio', 'Importe MXN', 'Método', 'Estado', 'Referencia']];
       data().payments.forEach(p => { const a = appointment(p.appointmentId); rows.push([p.id, p.createdAt, patientName(a.patientId), a.service, (p.amountCents / 100).toFixed(2), p.method, p.voidedAt ? 'Anulado' : 'Recibido', p.reference]); });
-      download('azora-movimientos-' + localDate() + '.csv', '\ufeff' + rows.map(row => row.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8'); return;
+      await download('azora-movimientos-' + localDate() + '.csv', '\ufeff' + rows.map(row => row.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8'); return;
     }
   } catch (error) { toast(error.message); }
 });
@@ -616,6 +638,7 @@ async function boot() {
   }
   });
   validateData(state.data);
+  await stageBackgroundSync(state).catch(()=>{});
   navigate(location.hash.slice(1) || 'hoy', true);
   await sync();
   if (new URLSearchParams(location.search).get('action') === 'new') appointmentDialog();
@@ -639,9 +662,10 @@ function clearUnlockedView() {
   $('#practice-label').removeAttribute('title');
 }
 $('#lock-button').addEventListener('click', async () => { if (await mayLeave()) await lockSpace('Cerraste la sesión. Tus registros permanecen cifrados.'); });
-if ('serviceWorker' in navigator) {
+if (!isAndroidLocal && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', e => { if (isUnlocked() && e.data?.type === 'open-agenda') navigate('agenda'); });
+  navigator.serviceWorker.addEventListener('message',e=>{if(isUnlocked()&&e.data?.type==='background-sync-complete'&&e.data.accountId===accountInfo()?.id)void sync();});
 }
 setInterval(() => { if (isUnlocked()) void sync(); }, 30000);
 setInterval(() => { if (isUnlocked()) void checkReminders(); }, 30000);

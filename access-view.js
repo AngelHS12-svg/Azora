@@ -9,6 +9,9 @@ export function decoratePlatformAccess({ setup, registrationOpen, remote, siteKe
   document.querySelector('.access-form-region h2').textContent = setup ? 'Crear tu cuenta' : 'Iniciar sesión';
   document.querySelector('.access-description').textContent = setup ? 'Elige cómo usarás Azora. Podrás proteger el acceso con tu contraseña y una clave privada de recuperación.' : 'Escribe tu correo y contraseña. Abriremos el espacio que corresponde a tu cuenta.';
   const submit = form.querySelector('[type=submit]');
+  if (!document.querySelector('meta[name="azora-edition"][content="android-local"]')) {
+    document.querySelector('.access-help').insertAdjacentHTML('beforeend', '<a href="/guia">Instalar Azora y dar los primeros pasos</a>');
+  }
   submit.textContent = setup ? 'Crear mi cuenta' : 'Iniciar sesión';
   document.querySelector('#retry-access').insertAdjacentHTML('beforebegin', '<p class="access-switch">' + (setup ? '¿Ya tienes una cuenta? <a href="#acceso">Iniciar sesión</a>' : '¿Primera vez en Azora? <a href="#registro">Crear una cuenta</a>') + '</p>');
   if (setup) {

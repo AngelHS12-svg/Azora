@@ -8,7 +8,7 @@ const scrypt = promisify(scryptCallback);
 const hash = text => createHash('sha256').update(text).digest('hex');
 const random = () => randomBytes(32).toString('hex');
 const equal = (a, b) => { const left = Buffer.from(a), right = Buffer.from(b); return left.length === right.length && timingSafeEqual(left, right); };
-const passwordHash = (password, salt) => scrypt(password, salt, 64, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 });
+export const passwordHash = (password, salt) => scrypt(password, salt, 64, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 });
 export function passwordValid(password) {
   if (typeof password !== 'string' || [...password].length < 15 || password.length > 128) return false;
   const compact = password.toLowerCase().normalize('NFKC').replace(/[^a-z0-9áéíóúñ]/g, '');

@@ -114,3 +114,15 @@ export async function unlockVault(password, config) {
   if (check.accountId !== config.id || check.purpose !== 'unlock') throw new Error('El espacio no pudo desbloquearse.');
   return key;
 }
+// Only accepts the account key returned by a successful native CryptoObject.
+// The imported browser key remains non-exportable, like password-based access.
+export async function unlockDeviceVault(encoded, config) {
+  validateVault(config);
+  const material = fromBase64(encoded, 100);
+  if (material.length !== 32) throw new Error('La clave biométrica no es válida.');
+  let key;
+  try { key = await importDataKey(material); } finally { material.fill(0); }
+  const check = await unseal(config.check, key, config.id, 'check');
+  if (check.accountId !== config.id || check.purpose !== 'unlock') throw new Error('La biometría no corresponde a esta cuenta.');
+  return key;
+}

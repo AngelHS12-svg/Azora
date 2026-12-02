@@ -1,4 +1,10 @@
-# Azora 1.5
+# Azora 1.6
+
+La versión web incorpora un API para Vercel y PostgreSQL en Supabase, con esquema privado, roles limitados, sesiones revocables, MFA, respaldo cifrado, reservas concurrentes y cola de sincronización en segundo plano. El modo local sigue utilizando SQLite con `npm start`. Las cuentas y registros de ambos entornos son independientes.
+
+La publicación web se está verificando. El registro público permanece cerrado hasta configurar Turnstile. Los pagos en línea por empresa y el correo transaccional no están habilitados en el nuevo API; los cobros manuales, abonos y comprobantes siguen formando parte de la aplicación.
+
+También hay una **edición Android local 1.5.4** con SQLite dentro del teléfono, sin depender de una computadora. Lee [instalación, respaldo y alcance de la APK](ANDROID_LOCAL.md). La edición local no sincroniza entre dispositivos ni recibe reservas remotas. El acceso biométrico opcional de Android se activa por cuenta; consulta [cómo funciona y qué validar antes del lanzamiento](BIOMETRIA_Y_LANZAMIENTO.md).
 
 PWA para una consulta independiente: agenda, pacientes, expedientes y cobros, con trabajo sin conexión. Cada persona puede crear una cuenta de **cliente** o de **empresa/profesional**. Cada empresa tiene su propia consulta; los clientes ven sus propias reservas. La navegación conserva los cuatro destinos de la aplicación y añade centros específicos de protección, privacidad y reservas.
 
@@ -21,6 +27,7 @@ El modo local escucha en 127.0.0.1. Usa siempre la misma dirección y perfil del
 - [Instalación y traslado entre computadoras](INSTALACION.md).
 - [Reporte para el cliente sobre funciones y protección de datos](REPORTE_CLIENTE.md).
 - [Preparar la versión en Internet y conectar proveedores](DESPLIEGUE.md).
+- Guía de instalación y primeros pasos en `/guia`: HTML renderizado en el servidor, consultable sin JavaScript. La agenda privada utiliza renderizado en el cliente. El manifiesto también está disponible en `/manifest.json`, con el mismo contenido que `/manifest.webmanifest`.
 - [Protecciones, claves y límites](SEGURIDAD.md).
 - [Pruebas y evidencia de la entrega](PRUEBAS.md).
 - [Revisión inicial y seguimiento de seguridad](REVISION_SEGURIDAD.md).

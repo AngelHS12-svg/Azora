@@ -64,3 +64,20 @@ Thumbs.db
 desktop.ini
 /.vscode/
 /.idea/
+
+# Android: compilación, APK y firma privada
+*.apk
+*.aab
+*.idsig
+.gradle/
+local.properties
+/android-local/build/
+/android-local/.qa/
+
+# Credenciales y caches de los proveedores de producción
+/.vercel/
+/supabase/.temp/
+/supabase/.branches/
+/.supabase/
+/dist/
+/prod-ca-2021.crt

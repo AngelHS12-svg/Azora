@@ -1,0 +1,10 @@
+import { createVault } from '../vault.js';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../android-local/.qa');
+const output = path.resolve(process.argv[2] || '');
+if (!output.startsWith(root + path.sep) || path.basename(output) !== 'qa-account.json') throw new Error('El archivo QA debe permanecer en android-local/.qa.');
+const password = 'Frase ficticia de QA ' + crypto.randomUUID();
+const { config } = await createVault(password);
+await writeFile(output, JSON.stringify({ email: 'qa-' + crypto.randomUUID() + '@example.test', password, vault: config }), { mode: 0o600 });
