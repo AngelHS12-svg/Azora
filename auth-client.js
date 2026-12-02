@@ -18,7 +18,7 @@ const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('a
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const isUnlocked = () => !!key;
-export const accountInfo = () => account && { id: account.id, name: account.name, email: account.email, mfaEnabled: !!account.mfaEnabled, mfaAvailable: !!account.mfaAvailable, remote: !!account.remote, role: account.role || 'business', businessName: account.businessName || '', companySlug: account.companySlug || null };
+export const accountInfo = () => account && { id: account.id, name: account.name, email: account.email, mfaEnabled: !!account.mfaEnabled, mfaAvailable: !!account.mfaAvailable, remote: !!account.remote, cloud: !!account.cloud, role: account.role || 'business', businessName: account.businessName || '', companySlug: account.companySlug || null };
 export const hasServerSession = () => onlineSession;
 export async function stageBackgroundSync(snapshot) {
   if(!key||!account?.cloud||account.role!=='business'||!snapshot.dirty)return;

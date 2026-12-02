@@ -7,6 +7,7 @@ export function decoratePlatformAccess({ setup, registrationOpen, remote, siteKe
   document.querySelector('.access-context>div>p:last-child').textContent = 'Las empresas gestionan su consulta. Los clientes reservan y revisan sus propias citas. Cada cuenta conserva su acceso y sus datos.';
   document.querySelector('.access-boundary').textContent = 'Cuentas de cliente y empresa · Datos separados por consulta';
   document.querySelector('.access-form-region h2').textContent = setup ? 'Crear tu cuenta' : 'Iniciar sesión';
+  if(remote) document.querySelector('.access-connection').textContent='Conexión segura con Azora';
   document.querySelector('.access-description').textContent = setup ? 'Elige cómo usarás Azora. Podrás proteger el acceso con tu contraseña y una clave privada de recuperación.' : 'Escribe tu correo y contraseña. Abriremos el espacio que corresponde a tu cuenta.';
   const submit = form.querySelector('[type=submit]');
   if (!document.querySelector('meta[name="azora-edition"][content="android-local"]')) {

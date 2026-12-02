@@ -10,10 +10,10 @@ const fail=(...args)=>{throw cloudFailure(...args);};
 const minute=value=>Number(value.slice(0,2))*60+Number(value.slice(3));
 const clock=value=>String(Math.floor(value/60)).padStart(2,'0')+':'+String(value%60).padStart(2,'0');
 const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
-export function createCloudOnline(pool,auth,state,integrations) {
+export function createCloudOnline(pool,auth,state,integrations,now=Date.now) {
   const bookingTx=task=>cloudTransaction(pool,'azora_booking','',task);
   const publicRow=(row,config)=>({id:row.id,service:row.service_name,date:row.date,time:row.time,duration:row.duration,priceCents:row.price_cents,depositCents:row.deposit_cents,status:row.status,paymentStatus:row.payment_status,paidCents:row.paid_cents,paymentMode:row.payment_mode,version:row.version,timeZone:config?.timeZone});
-  const status=()=>({...integrations.status(),payments:false,subscriptions:false});
+  const status=()=>({...integrations.status(),payments:false,subscriptions:false,billingSupported:false,pushTest:true});
   async function company(client,slug,requireReady=true) {
     if(typeof slug!=='string'||!/^[a-z0-9-]{1,70}$/.test(slug))fail('Selecciona una consulta válida.',404);
     const row=(await client.query("SELECT a.id,a.business_name,a.slug,b.config FROM azora_private.accounts a JOIN azora_private.booking_settings b ON b.account_id=a.id WHERE a.slug=$1 AND a.role='business'",[slug])).rows[0];
@@ -86,6 +86,15 @@ export function createCloudOnline(pool,auth,state,integrations) {
       await state.withAccount(req,context,async client=>{if(!(await client.query('UPDATE azora_private.reservations SET synced_version=version WHERE account_id=$1 AND id=$2 AND version=$3',[context.account.id,body.id,body.version])).rowCount)fail('La reserva cambió. Vuelve a consultar la bandeja.',409);});reply(200,{ok:true});return true;
     }
     if(path==='/api/online/subscribe'||path==='/api/online/billing-portal'||path==='/api/public/checkout')fail('Los pagos en línea por consulta todavía no están conectados. Puedes registrar cobros y abonos desde tu agenda.',503);
+    if(path==='/api/push/test') {
+      if(!status().push)fail('El servicio de avisos todavía no está preparado.',503);
+      auth.requireRecent(context);await auth.rateLimit('push-test/'+context.account.id,2,60000);
+      await state.withAccount(req,context,async(client,locked)=>{
+        auth.requireRecent(locked);
+        if(!(await client.query('SELECT 1 FROM azora_private.push_subscriptions WHERE account_id=$1 LIMIT 1',[context.account.id])).rowCount)fail('Activa primero los avisos en este dispositivo.');
+        await client.query('INSERT INTO azora_private.reminder_jobs(account_id,id,due_at,starts_at) VALUES($1,$2,$3,$4)',[context.account.id,'test-'+randomUUID(),now(),now()+10*60000]);
+      });reply(200,{queued:true});return true;
+    }
     if(path==='/api/push/subscribe') {
       if(!status().push)fail('Los avisos con la aplicación cerrada todavía no están conectados.',503);
       const subscription=body.subscription;let endpoint;try{endpoint=new URL(subscription.endpoint);}catch{fail('La suscripción de avisos no es válida.');}

@@ -16,7 +16,7 @@ const pool=createCloudPool(),accounts=[];
 const qaEnv={...process.env,PUBLIC_ORIGIN:'',VERCEL:'',AZORA_REGISTRATION_OPEN:'1'};
 let deliveredPush=0;
 const integrations=createIntegrations(qaEnv,{sendPush:async(subscription,payload)=>{assert.ok(subscription.endpoint.includes('/qa-'));assert.doesNotMatch(payload,/Persona ficticia|Marcador clínico|expediente/i);deliveredPush++;return {statusCode:201};}});
-const api=createCloudAPI({pool,env:qaEnv,integrations});
+const api=createCloudAPI({pool,env:qaEnv,integrations,clock:()=>Date.now()+11*60000});
 const base='http://127.0.0.1:41999';
 const password='Acceso ficticio aislado para pruebas de Azora';
 async function call(route,{user,body,method=body===undefined?'GET':'POST',origin=base,csrf=user?.csrf}={}) {
@@ -67,10 +67,14 @@ try {
   assert.equal((await unseal((await call('/api/state',{user:a})).data,a.key,a.account.id,'server-data')).value.length,3800000);
   assert.equal((await call('/api/state',{user:a,method:'PUT',body:{revision:2,data:encrypted}})).revision,3);
   stage='recordatorios';assert.equal((await call('/api/jobs/reminders')).status,401);
+  assert.equal((await call('/api/push/test',{user:a,body:{}})).status,400);
   assert.equal((await call('/api/push/subscribe',{user:a,body:{subscription:{endpoint:'https://fcm.googleapis.com/fcm/send/qa-'+randomUUID(),keys:{p256dh:'ficticio'.repeat(10),auth:'ficticio'.repeat(3)}}}})).status,200);
-  await cloudTransaction(pool,'azora_app',a.account.userId,db=>db.query('INSERT INTO azora_private.reminder_jobs(account_id,id,due_at,starts_at) VALUES($1,$2,$3,$4)',[a.account.userId,'qa-'+randomUUID(),Date.now()-1000,Date.now()+300000]));
-  const jobs=createCloudJobs(pool,integrations,qaEnv),sent=await jobs.run();assert.equal(sent.delivered,1);assert.equal(deliveredPush,1);
-  assert.equal((await jobs.run()).delivered,0);assert.equal(deliveredPush,1);
+  assert.equal((await call('/api/push/test',{user:a,body:{}})).queued,true);
+  assert.equal((await call('/api/online/availability',{user:a,body:{appointments:[],reminderMinutes:15,timeZone:'UTC'}})).status,200);
+  await cloudTransaction(pool,'azora_app',b.account.userId,db=>db.query('INSERT INTO azora_private.reminder_jobs(account_id,id,due_at,starts_at) VALUES($1,$2,$3,$4)',[b.account.userId,'qa-'+randomUUID(),Date.now()+11*60000,Date.now()+21*60000]));
+  const jobs=createCloudJobs(pool,integrations,qaEnv,()=>Date.now()+12*60000),sent=await jobs.run({accountId:a.account.userId});assert.equal(sent.delivered,1);assert.equal(deliveredPush,1);
+  assert.equal((await jobs.run({accountId:a.account.userId})).delivered,0);assert.equal(deliveredPush,1);
+  assert.equal((await jobs.run({accountId:b.account.userId})).processed,0);
   stage='MFA';const setup=await call('/api/auth/mfa/start',{user:a,body:{currentPassword:password}});assert.equal(setup.status,200,JSON.stringify(setup));
   const totp=new OTPAuth.TOTP({issuer:'Azora',label:a.email,algorithm:'SHA1',digits:6,period:30,secret:OTPAuth.Secret.fromBase32(setup.secret)});
   const code=totp.generate();const mfa=await call('/api/auth/mfa/confirm',{user:a,body:{code}});assert.equal(mfa.status,200,JSON.stringify(mfa));assert.equal(mfa.account.mfaEnabled,true);

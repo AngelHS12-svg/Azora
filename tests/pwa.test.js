@@ -26,3 +26,19 @@ test('PWA: el primer precaché abre la versión del documento sin red y excluye 
   }
   for (const [url,response] of entries) if (url.endsWith('.js')) for (const dependency of (await response.clone().text()).matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)) assert.ok(await cache.match(new URL(dependency[1], url).href), dependency[1]);
 });
+
+test('Push: la pantalla bloqueada ignora nombres y texto enviados en la carga', async () => {
+  const handlers=new Map(),shown=[];
+  const self={location:{href:'https://azora.example.test/sw.js'},addEventListener:(type,callback)=>handlers.set(type,callback),registration:{showNotification:async(title,options)=>shown.push({title,...options})}};
+  const context=vm.createContext({self,URL,importScripts:()=>{}});
+  vm.runInContext(await readFile(new URL('../sw.js',import.meta.url),'utf8'),context);
+  for(const kind of ['test','appointment']){
+    let completed;
+    handlers.get('push')({data:{json:()=>({kind,tag:'<nombre clínico>',title:'Persona identificable',body:'Nota clínica privada'})},waitUntil:value=>{completed=value;}});
+    await completed;
+  }
+  assert.equal(shown.length,2);
+  assert.match(shown[0].title,/prueba/);
+  assert.match(shown[1].title,/Próxima consulta/);
+  for(const message of shown){assert.equal(message.tag,'azora-reminder');assert.doesNotMatch(JSON.stringify(message),/identificable|clínic|privada/);}
+});

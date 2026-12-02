@@ -57,7 +57,8 @@ function toast(message) {
 }
 function syncStatus() {
   if (accountInfo()?.role === 'client') return;
-  const copy = !hasServerSession() && isUnlocked() ? 'Copia local desbloqueada' : conflict ? 'Revisar cambios entre equipos' : !backendAvailable() ? (state?.dirty ? 'Sin conexión · cambios locales' : 'Sin conexión · datos locales') : syncBusy ? 'Actualizando copia local…' : syncError ? 'Guardado aquí · copia pendiente' : state?.dirty ? 'Cambios por respaldar' : state?.syncedAt ? (isAndroidLocal ? 'Guardado en este teléfono' : 'Copia local al día') : 'Guardado local disponible';
+  const cloud=accountInfo()?.cloud;
+  const copy = !hasServerSession() && isUnlocked() ? 'Copia local desbloqueada' : conflict ? 'Revisar cambios entre equipos' : !backendAvailable() ? (state?.dirty ? 'Sin conexión · cambios locales' : 'Sin conexión · datos locales') : syncBusy ? (cloud ? 'Sincronizando con la nube…' : 'Actualizando copia local…') : syncError ? 'Guardado aquí · copia pendiente' : state?.dirty ? 'Cambios por respaldar' : state?.syncedAt ? (isAndroidLocal ? 'Guardado en este teléfono' : cloud ? 'Sincronizado con la nube' : 'Copia local al día') : 'Guardado local disponible';
   $('#sync-copy').textContent = copy;
   if ($('#settings-sync-copy')) $('#settings-sync-copy').textContent = copy;
   if ($('#settings-sync-time')) $('#settings-sync-time').textContent = state?.syncedAt ? 'Último respaldo: ' + datetime(state.syncedAt) : 'Todavía no hay un respaldo confirmado.';
@@ -583,7 +584,7 @@ document.addEventListener('change', async event => {
 });
 $('#sync-button').addEventListener('click', () => {
   if(conflict){void navigateSafely('ajustes');return;}
-  const heading = !navigator.onLine?'Trabajo sin conexión':state.dirty?'Cambios guardados en el navegador':state.syncedAt?'Copia local confirmada':'Guardado local disponible';
+  const heading = !navigator.onLine?'Trabajo sin conexión':state.dirty?'Cambios guardados en el navegador':state.syncedAt?(accountInfo()?.cloud?'Copia en la nube confirmada':'Copia local confirmada'):'Guardado local disponible';
   dialog(heading,'<div class="storage-status-detail">'+svg('backup')+'<p>Azora cifra los registros antes de guardarlos en el navegador y en el servidor de tu consulta. Mantén otra copia cifrada en una ubicación independiente.</p><dl><div><dt>Estado</dt><dd>'+esc($('#sync-copy').textContent)+'</dd></div><div><dt>Última copia confirmada</dt><dd>'+(state.syncedAt?datetime(state.syncedAt):'Todavía no se ha creado')+'</dd></div></dl></div><div class="button-group">'+btn('Actualizar copia ahora','sync','','primary')+btn('Ver configuración','open-settings')+'</div>','ALMACENAMIENTO');
 });
 window.addEventListener('hashchange', async () => {

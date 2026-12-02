@@ -11,8 +11,20 @@ export function renderOnlineCenter() {
 export function bindOnlineCenter({ getData, commit, prepareForm, generation }) {
   const root = document.querySelector('.online-page'); if (!root) return;
   let state, reservations = [];
+  root.querySelector('[data-online="enable-push"]').insertAdjacentHTML('afterend','<button class="btn" type="button" data-online="test-push" hidden>Enviar un aviso de prueba</button>');
   const show = (node, message, failure = false) => { const box = node.closest('.security-card')?.querySelector('.security-feedback'); if (box) { box.hidden = false; box.textContent = message; box.classList.toggle('failure', failure); } };
   const publish = () => securityRequest('/api/online/availability', { appointments: getData().appointments.map(({ id, date, time, duration, status }) => ({ id, date, time, duration, status })), reminderMinutes: getData().settings.reminderMinutes, timeZone: state?.booking?.timeZone || getData().settings.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone });
+  function renderPushStatus(result) {
+    root.querySelector('#push-connection-state').textContent = result.push ? 'Servicio preparado. Dispositivos registrados: ' + result.pushDevices + '.' : 'Faltan las claves del servicio Push en el servidor. Puedes continuar usando los avisos locales con Azora abierta.';
+    root.querySelector('[data-online=enable-push]').disabled = !result.push;
+    root.querySelector('[data-online=test-push]').hidden = !result.pushTest;
+    root.querySelector('[data-online=test-push]').disabled = !result.push || !result.pushDevices;
+  }
+  async function refreshPushStatus() {
+    const result = await securityRequest('/api/online/status');
+    if (!root.isConnected || !isUnlocked()) return;
+    state = result; renderPushStatus(result);
+  }
   async function refreshReservations() {
     const result = await securityRequest('/api/online/reservations'); if (!root.isConnected || !isUnlocked()) return;
     reservations = result.reservations;
@@ -49,12 +61,17 @@ export function bindOnlineCenter({ getData, commit, prepareForm, generation }) {
         const registration = await navigator.serviceWorker.ready;
         const publicKey = Uint8Array.from(atob(state.vapidPublicKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
         const subscription = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
-        await securityRequest('/api/push/subscribe', { subscription: subscription.toJSON() }); await publish(); show(button, 'Avisos activados. El servidor enviará recordatorios sin datos del expediente.');
+        await securityRequest('/api/push/subscribe', { subscription: subscription.toJSON() }); await publish(); await refreshPushStatus(); show(button, 'Avisos activados. El servidor enviará recordatorios sin datos del expediente.');
+      }
+      if(action==='test-push') {
+        if(!(await requestIdentity('Confirma tu acceso para probar los avisos en tus dispositivos registrados.')))return;
+        await securityRequest('/api/push/test',{});
+        show(button,'Aviso de prueba programado. Puedes cerrar Azora; el navegador lo mostrará cuando el servidor lo envíe y el sistema lo permita.');return;
       }
       if (action === 'disable-push') {
         const registration = await navigator.serviceWorker?.getRegistration(), subscription = await registration?.pushManager?.getSubscription();
         if (subscription) { await securityRequest('/api/push/unsubscribe', { endpoint: subscription.endpoint }); await subscription.unsubscribe(); }
-        show(button, 'Los avisos Push de este dispositivo están desactivados.');
+        await refreshPushStatus(); show(button, 'Los avisos Push de este dispositivo están desactivados.');
       }
       if (action === 'subscribe' || action === 'billing-portal') {
         if (!(await requestIdentity('Confirma tu identidad antes de abrir la gestión de suscripción del proveedor.'))) return;
@@ -67,8 +84,8 @@ export function bindOnlineCenter({ getData, commit, prepareForm, generation }) {
   void securityRequest('/api/online/status').then(result => {
     if (!root.isConnected || !isUnlocked()) return; state = result;
     root.querySelector('#online-connections').innerHTML = [['Agenda pública', result.booking?.enabled && result.protectedContacts && (!result.internet || result.antiSpam)], [result.paymentsMode === 'test' ? 'Pagos · modo de prueba' : 'Pagos', result.payments], ['Correo', result.email], ['Web Push', result.push]].map(([name, ready]) => '<div><strong>' + name + '</strong><span class="' + (ready ? 'connected' : '') + '">' + (ready ? 'Configurado' : 'Pendiente de conexión') + '</span></div>').join('');
-    root.querySelector('#push-connection-state').innerHTML = '<p>' + (result.push ? 'Servicio preparado. Dispositivos registrados: ' + result.pushDevices + '.' : 'Faltan las claves del servicio Push en el servidor. Puedes continuar usando los avisos locales con Azora abierta.') + '</p>';
-    root.querySelector('[data-online=enable-push]').disabled = !result.push;
+    renderPushStatus(result);
+    if(result.billingSupported===false)root.querySelector('[data-online=subscribe]').closest('.security-card').hidden=true;
     const billingLabels = { active: 'Activa', trialing: 'En periodo de prueba', canceled: 'Cancelada', processing: 'Esperando confirmación del proveedor', past_due: 'Pago pendiente', unpaid: 'Pago sin confirmar' };
     root.querySelector('#billing-connection-state').innerHTML = '<p>' + (result.billing ? 'Estado confirmado: <strong>' + esc(billingLabels[result.billing.status] || result.billing.status) + '</strong>' : 'Esta instancia no tiene una suscripción confirmada.') + '</p><p>' + (result.subscriptions ? 'El plan se consulta y contrata en Stripe.' : 'Falta conectar el plan y el proveedor de pagos.') + '</p>';
     root.querySelector('[data-online=subscribe]').disabled = !result.subscriptions;

@@ -22,14 +22,14 @@ function jsonResponse(status,value,headers) {
   const encoder=new TextEncoder();let offset=0;
   return new Response(new ReadableStream({pull(controller){if(offset>=body.length){controller.close();return;}controller.enqueue(encoder.encode(body.slice(offset,offset+65536)));offset+=65536;}}),common);
 }
-export function createCloudAPI({env=process.env,pool=createCloudPool(env),integrations=createIntegrations(env)}={}) {
+export function createCloudAPI({env=process.env,pool=createCloudPool(env),integrations=createIntegrations(env),clock=Date.now}={}) {
   if(!env.AZORA_DATABASE_URL||!decodeURIComponent(new URL(env.AZORA_DATABASE_URL).username).startsWith('azora_runtime.'))throw new Error('Configura el usuario limitado de ejecución para el API de Azora.');
   const origin=env.PUBLIC_ORIGIN?.replace(/\/$/,'')||'';
   if(origin){const url=new URL(origin);if(url.protocol!=='https:'||url.origin!==origin)throw new Error('PUBLIC_ORIGIN debe ser un origen HTTPS sin rutas.');}
   if(env.VERCEL&&!origin)throw new Error('Falta PUBLIC_ORIGIN para desplegar Azora.');
   const auth=createCloudAuthentication(pool,integrations,env),state=createCloudState(pool,auth);
-  const online=createCloudOnline(pool,auth,state,integrations);
-  const jobs=createCloudJobs(pool,integrations,env);
+  const online=createCloudOnline(pool,auth,state,integrations,clock);
+  const jobs=createCloudJobs(pool,integrations,env,clock);
   async function fetchRequest(request) {
     const headers=new Headers(cloudHeaders(env));
     const reply=(status,value)=>jsonResponse(status,value,Object.fromEntries(headers));
