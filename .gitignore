@@ -80,4 +80,6 @@ local.properties
 /supabase/.branches/
 /.supabase/
 /dist/
+/output/
+/tmp/pdfs/
 /prod-ca-2021.crt

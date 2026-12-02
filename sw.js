@@ -1,5 +1,5 @@
 importScripts('./state-transport.js','./sync-queue.js');
-const CACHE = 'ronda-app-v24';
+const CACHE = 'ronda-app-v25';
 const SHELL = ['./', './index.html', './ronda.css?v=21', './auth.css?v=21', './security.css?v=21', './client.css?v=21', './app.js?v=21', './biometric-flow.js', './device.js', './db.js', './domain.js', './workspace.js', './vault.js', './auth-client.js', './access-view.js', './client-ui.js', './security-ui.js', './privacy-ui.js', './online-ui.js', './time.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-maskable.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 const PUBLIC_ASSETS = new Set(SHELL.map(resource => new URL(resource, self.location.href).pathname));
 // La guía SSR se conserva después de consultarla; no contiene datos de cuentas.

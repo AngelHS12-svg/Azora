@@ -2,7 +2,7 @@
 
 La versión web incorpora un API para Vercel y PostgreSQL en Supabase, con esquema privado, roles limitados, sesiones revocables, MFA, respaldo cifrado, reservas concurrentes y cola de sincronización en segundo plano. El modo local sigue utilizando SQLite con `npm start`. Las cuentas y registros de ambos entornos son independientes.
 
-La publicación web se está verificando. El registro público permanece cerrado hasta configurar Turnstile. Los pagos en línea por empresa y el correo transaccional no están habilitados en el nuevo API; los cobros manuales, abonos y comprobantes siguen formando parte de la aplicación.
+**Aplicación publicada:** [azora-blush.vercel.app](https://azora-blush.vercel.app). Registro de cliente y empresa abierto con Turnstile. Base privada en Supabase y planificador de avisos activo; el propietario confirmó una notificación recibida con Azora cerrada. Los pagos en línea y el correo transaccional no están habilitados en el API web; sí funcionan los cobros manuales, abonos y comprobantes.
 
 También hay una **edición Android local 1.5.4** con SQLite dentro del teléfono, sin depender de una computadora. Lee [instalación, respaldo y alcance de la APK](ANDROID_LOCAL.md). La edición local no sincroniza entre dispositivos ni recibe reservas remotas. El acceso biométrico opcional de Android se activa por cuenta; consulta [cómo funciona y qué validar antes del lanzamiento](BIOMETRIA_Y_LANZAMIENTO.md).
 
@@ -26,7 +26,8 @@ El modo local escucha en 127.0.0.1. Usa siempre la misma dirección y perfil del
 - [Cuentas de cliente y empresa y preparación del lanzamiento](CUENTAS_Y_LANZAMIENTO.md).
 - [Instalación y traslado entre computadoras](INSTALACION.md).
 - [Reporte para el cliente sobre funciones y protección de datos](REPORTE_CLIENTE.md).
-- [Preparar la versión en Internet y conectar proveedores](DESPLIEGUE.md).
+- [Despliegue web actual: Vercel y Supabase](DESPLIEGUE_WEB.md).
+- [Alternativa de alojamiento propio con SQLite](DESPLIEGUE.md).
 - Guía de instalación y primeros pasos en `/guia`: HTML renderizado en el servidor, consultable sin JavaScript. La agenda privada utiliza renderizado en el cliente. El manifiesto también está disponible en `/manifest.json`, con el mismo contenido que `/manifest.webmanifest`.
 - [Protecciones, claves y límites](SEGURIDAD.md).
 - [Pruebas y evidencia de la entrega](PRUEBAS.md).
@@ -54,7 +55,7 @@ Entra en /#acceso y usa Crear una cuenta para abrir /#registro. El registro pide
 - Integraciones opcionales: anticipos y suscripción mediante Stripe, correo mediante Resend y recordatorios Web Push genéricos con la aplicación cerrada.
 - PWA instalable, caché de interfaz e IndexedDB cifrado para trabajar offline. La reserva pública requiere servidor disponible.
 
-**La integración está implementada; los proveedores no están activados en esta entrega.** Introducir claves no demuestra que un servicio haya sido verificado. Los anticipos de Stripe en modo de prueba se identifican y no se incorporan como dinero recibido. No hay reembolso automático.
+**Alcance web 1.6:** registro protegido, base remota y planificador Push activos. Las integraciones Stripe y Resend del servidor local no equivalen a pagos o correos disponibles en la nube. Los anticipos en modo de prueba no se incorporan como dinero recibido. No hay reembolso automático.
 
 ## Primer acceso y datos
 
@@ -62,7 +63,7 @@ Crea tu cuenta desde la pantalla de acceso con una frase privada de 15 a 128 car
 
 Guarda la clave privada de recuperación fuera de Azora y separada de tus respaldos. Las instalaciones anteriores conservan sus registros y completan su cifrado al iniciar sesión. Una cuenta antigua puede crear su recuperación desde Configuración → Acceso y respaldos.
 
-Los registros clínicos se cifran antes de guardarse en IndexedDB y SQLite. La consulta anterior permanece en data/ronda.sqlite. Las cuentas nuevas usan archivos separados en data/accounts/ y el registro de cuentas está en data/platform.sqlite. Cada consulta conserva 20 revisiones. El cifrado nuevo usa una clave de datos aleatoria envuelta por la contraseña y por una clave de recuperación independiente. La configuración anterior sigue siendo compatible.
+Los registros clínicos se cifran antes de guardarse en IndexedDB y en el servidor. En la nube, PostgreSQL conserva la carga cifrada en un esquema privado. En el modo local, la consulta anterior permanece en data/ronda.sqlite; las cuentas nuevas usan data/accounts/ y data/platform.sqlite. Cada consulta conserva 20 revisiones. La clave de datos aleatoria se envuelve mediante la contraseña y una clave de recuperación independiente. La configuración anterior sigue siendo compatible.
 
 Tras iniciar sesión una vez, el mismo navegador puede desbloquear su copia sin servidor. Al reconectar, inicia sesión para reanudar el respaldo. Un conflicto de revisión conserva la copia local para revisarla; no mezcla expedientes automáticamente. Los cambios offline pueden entrar en conflicto con una reserva recibida mientras el servidor estaba disponible.
 
@@ -72,7 +73,7 @@ npm run setup crea .env.local con claves privadas de integración, instalación 
 
 Se incluyen Dockerfile, Compose y Caddy para una instancia privada con HTTPS y disco persistente. El registro de varias cuentas y las reservas por Internet requieren Turnstile y HTTPS. La clave de instalación se conserva para el modo anterior de compatibilidad. Sigue DESPLIEGUE.md antes de exponer el servidor.
 
-No se ha contratado hosting, configurado un dominio ni publicado esta instalación. Las empresas y clientes tienen cuentas separadas. No hay empleados con permisos dentro de una misma empresa, verificación ni recuperación por correo, borrado remoto de dispositivos ni rotación completa de la clave de datos. Las empresas nuevas todavía necesitan una integración de pagos propia; no usan las claves Stripe de la consulta anterior.
+La web usa la dirección gratuita de Vercel indicada arriba y una base de Supabase. Las empresas y clientes tienen cuentas separadas. No hay empleados con permisos dentro de una misma empresa, verificación ni recuperación por correo, borrado remoto de dispositivos ni rotación completa de la clave de datos. Los pagos en línea por empresa requieren una integración propia. La publicación en Google Play sigue pendiente.
 
 ## Validación
 

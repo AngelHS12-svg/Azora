@@ -1,5 +1,19 @@
 # Verificación de Azora
 
+## Entrega web 1.6 · 1 de diciembre de 2026
+
+`npm run check`: **45 pruebas aprobadas, 0 fallidas**; detector actual sin alertas. La suite comprueba también la cola IndexedDB, la conservación de ediciones que llegan durante una subida, sesiones ajenas o vencidas, conflictos, cargas fragmentadas y precaché offline. El aviso Push descarta nombres y texto clínico recibidos en la carga.
+
+Prueba real contra el PostgreSQL seleccionado: TLS 1.3 con certificado validado, RLS entre consultas, cuentas de cliente y empresa, persistencia cifrada, carga grande, reservas concurrentes e idempotentes, cancelación, MFA, recuperación y revocación. El proveedor Push se simula en esa prueba; cada ejecución usa UUID propios, programa sus trabajos fuera de la ventana real y retira solo sus cuentas ficticias.
+
+Despliegue: 13 comprobaciones HTTP aprobadas sobre archivos públicos, módulos privados no publicados y APIs sin sesión. Confirmados HTTPS/HSTS y registro abierto con Turnstile. Planificador de Supabase activo cada minuto con respuestas HTTP 200. El propietario confirmó en su celular una notificación real recibida con Azora cerrada y navegación entre Jornada, Agenda y Pacientes en modo avión; son pruebas manuales reportadas, sin captura de la notificación ni instrumentación del sistema operativo.
+
+Navegador en producción con consulta ficticia: inicio de sesión, jornada, expediente, abono de $275.50 y saldo correcto de $374.50, reapertura, centro de protección y estado Push. Sin errores de consola en ese recorrido; sin desbordamiento horizontal del documento a 390 y 1440 píxeles. Las capturas muestran datos de demostración, no pacientes reales.
+
+Lighthouse 13.6.0, perfil móvil simulado, pantalla de acceso: **100 rendimiento, 100 accesibilidad, 100 buenas prácticas, 100 SEO**. FCP 1.0 s; LCP 1.3 s; CLS 0. Informes HTML y JSON locales en `artifacts/lighthouse/`. Esta auditoría no mide el panel privado ni certifica la seguridad clínica. Lighthouse retiró la categoría PWA; no se presenta una calificación PWA inventada.
+
+Las evidencias anteriores de 1.5 y 1.4 se conservan como historial. No representan conexiones pendientes de la web 1.6.
+
 ## Cuentas de empresa y cliente 1.5 · 28 de noviembre de 2026
 
 32 pruebas aprobadas y 0 alertas del detector actual. Se añadió cobertura de:

@@ -1,6 +1,6 @@
 # Azora 1.6: web con Vercel y Supabase
 
-Estado al 1 de diciembre de 2026: código y base preparados; primera publicación en verificación. Dirección asignada por Vercel: `https://azora-blush.vercel.app`. No confundir una dirección asignada con una aplicación ya disponible.
+Estado al 1 de diciembre de 2026: aplicación disponible en **https://azora-blush.vercel.app**, con registro protegido por Turnstile y PostgreSQL privado. Se verificaron HTTPS, HSTS, la guía SSR, los archivos PWA y el rechazo de APIs privadas sin sesión. El propietario confirmó la recepción de Push en su celular con Azora cerrada.
 
 ## Entornos separados
 
@@ -73,12 +73,16 @@ La CLI de Vercel 68.2.0 está fijada para esta entrega. Autorizarla con su flujo
 
 El repositorio conserva pruebas automáticas en GitHub Actions. Para despliegue continuo, conectar el repositorio **AngelHS12-svg/Azora** al proyecto **azora** de Vercel, elegir `main` como rama de producción y conservar los comandos de `vercel.json`. La integración de GitHub todavía requiere autorización del propietario; no debe confundirse con iniciar sesión en Vercel mediante GitHub.
 
-## PWA y tareas pendientes de activación
+## PWA y operación
 
 La guía `/guia` se genera en el servidor y llega como HTML completo. La agenda privada se genera en el navegador. El manifiesto se ofrece en `/manifest.webmanifest` y `/manifest.json`; el Service Worker precarga la interfaz y evita cachear APIs privadas.
 
 Background Sync envía pendientes cifrados mientras exista una sesión válida. Si el navegador no lo admite, se utiliza el reintento al volver a abrir Azora o recuperar conexión. Una sesión vencida exige iniciar sesión; un conflicto de revisión conserva la copia local y requiere revisión. El sistema no promete ejecución inmediata en todos los sistemas operativos.
 
-Los recordatorios utilizan trabajos persistentes, suscripciones cifradas, reintentos y un arrendamiento temporal para evitar procesar el mismo trabajo simultáneamente. El endpoint requiere CRON_SECRET. Falta activar el planificador de producción y verificar una notificación real en un navegador con permiso concedido. La prueba del proveedor simulado no demuestra una entrega Push real.
+Los recordatorios utilizan trabajos persistentes, suscripciones cifradas, reintentos y un arrendamiento temporal para evitar procesar el mismo trabajo simultáneamente. El endpoint requiere CRON_SECRET. El planificador de Supabase está activo cada minuto con pg_cron y pg_net; su token se conserva en Supabase Vault. Se observaron respuestas HTTP 200. No se consumen cron jobs de Vercel Hobby.
+
+Después de aplicar las migraciones, configurar el planificador con `scripts/setup-cloud-scheduler.mjs` y AZORA_EXPECTED_PROJECT_REF. Comprobarlo con `scripts/check-cloud-scheduler.mjs`; ninguno imprime secretos. El historial de estas tareas se conserva siete días. Los avisos requieren suscripción y permiso por dispositivo; el sistema operativo puede retrasarlos. El botón «Enviar un aviso de prueba» permite comprobar la recepción sin crear una cita clínica. La prueba simulada del API y la confirmación manual de recepción en el celular son evidencias diferentes.
+
+Lighthouse 13.6.0 sobre la pantalla pública de acceso: rendimiento 100, accesibilidad 100, buenas prácticas 100 y SEO 100; FCP 1.0 s, LCP 1.3 s y CLS 0. Es una medición móvil simulada, no una garantía para todo dispositivo o carga. La categoría PWA ya no forma parte de Lighthouse; manifiesto, caché y sincronización tienen comprobaciones separadas.
 
 El registro y las reservas públicas necesitan Turnstile. Los anticipos y suscripciones de pago por empresa requieren una integración propia. La cuenta de Google Play, el nivel de API vigente, la ficha de privacidad y las pruebas de publicación se prepararán después de la entrega web; no hay una publicación en Play Store confirmada.

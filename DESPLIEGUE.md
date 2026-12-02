@@ -1,6 +1,6 @@
-# Preparar Azora por Internet
+# Alternativa: alojamiento propio con SQLite
 
-Azora 1.5 · 28 de noviembre de 2026. El código incluye las integraciones y la configuración de despliegue. **Esta instalación todavía no se ha publicado ni se han conectado proveedores.** No se han contratado servicios ni realizado cargos.
+Esta guía conserva la alternativa de Azora 1.5 con Docker, Caddy y disco persistente. No describe la web actual: **Azora 1.6 ya está publicada en Vercel y Supabase**, según [DESPLIEGUE_WEB.md](DESPLIEGUE_WEB.md). Los estados de proveedores de esta guía corresponden solo a una nueva instancia autogestionada con SQLite.
 
 El servidor permite cuentas de cliente y empresa. Cada empresa tiene una consulta independiente y los clientes consultan solo sus reservas. No incluye empleados con permisos dentro de una misma empresa. Usa primero una instancia de pruebas con registros ficticios y claves de prueba.
 

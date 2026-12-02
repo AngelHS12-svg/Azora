@@ -239,6 +239,14 @@ function render() {
   if (section === 'servicios' && !isAndroidLocal) bindOnlineCenter({ getData: data, commit, prepareForm, generation: () => state?.generation });
   if (section === 'ajustes') main.querySelector('.settings-grid').insertAdjacentHTML('afterbegin', '<section class="panel settings-card"><h2>Reservas y servicios conectados</h2><p>Revisa las reservas recibidas, publica disponibilidad y administra los avisos y pagos del proveedor.</p><a href="#servicios" data-section="servicios" class="btn primary">Abrir reservas y servicios</a></section>');
   if (section === 'hoy') main.querySelector('.page-heading>div')?.insertAdjacentHTML('beforeend', '<a href="#servicios" data-section="servicios" class="inbox-link">Revisar reservas recibidas</a>');
+  if (accountInfo()?.cloud && section === 'ajustes') {
+    for (const card of main.querySelectorAll('.settings-card')) {
+      const title=card.querySelector('h2')?.textContent;
+      if(title==='Acerca de esta versión')card.innerHTML='<h2>Azora 1.6 · Web</h2><p>Tu consulta dispone de agenda, expedientes, cobros manuales y reservas con cuentas separadas. La copia clínica se cifra en este navegador antes de sincronizarse con la nube.</p><p>Los avisos Push se activan por dispositivo desde Reservas y servicios. Esta versión no realiza cargos con tarjeta ni envía correos de recuperación.</p><p>La APK local conserva sus propios registros; no comparte automáticamente los datos de esta versión web.</p>';
+      if(title==='Recordatorios de citas')card.querySelector('p:last-child').textContent='Permiso: '+('Notification' in window?Notification.permission:'No disponible en este navegador')+'. Para recibir avisos con Azora cerrada, abre Reservas y servicios y activa este dispositivo.';
+      if(title==='Reservas y servicios conectados')card.querySelector('p').textContent='Revisa las solicitudes de tus pacientes, publica tus horarios y activa avisos en tus dispositivos.';
+    }
+  }
   if (isAndroidLocal) {
     main.querySelector('.inbox-link')?.remove();
     if (section === 'ajustes') {
