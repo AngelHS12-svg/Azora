@@ -23,7 +23,7 @@
     "otpauth": "9.6.0",
     "pg": "8.23.1",
     "qrcode": "1.5.4",
-    "stripe": "23.2.0",
+    "stripe": "23.3.0",
     "web-push": "4.0.0"
   },
   "devDependencies": {
